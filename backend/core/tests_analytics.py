@@ -132,6 +132,40 @@ class InteractionTrackingAndAnalyticsTests(TestCase):
         self.assertEqual(res_allowed.status_code, 200)
         self.assertEqual(res_allowed.json().get('vendor_id'), self.vendor_profile.id)
 
+    def test_vendor_analytics_reports_confirmed_bookings_per_listing(self):
+        service = Venue.objects.create(
+            vendor=self.vendor_profile,
+            listing_type='SERVICE',
+            title='Bob Photography Service',
+            category='PHOTOGRAPHY',
+            location='Nyeri County, Kenya',
+            capacity=200,
+            price_per_day=30000,
+        )
+        Booking.objects.create(
+            customer=self.customer,
+            venue=service,
+            event_type='Wedding Reception',
+            event_date=(timezone.localdate() + timedelta(days=14)),
+            guest_count=100,
+            total_price=30000,
+            status='APPROVED',
+        )
+
+        response = self.client.get(
+            f'/api/analytics/vendor/{self.vendor_profile.id}/',
+            {'preset': '30d'},
+            HTTP_X_USER_ID=str(self.vendor_user.id),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        performance = next(
+            item for item in response.json()['service_performance']
+            if item['id'] == service.id
+        )
+        self.assertEqual(performance['requests'], 1)
+        self.assertEqual(performance['confirmed_bookings'], 1)
+
     def test_venue_owner_analytics_isolation(self):
         # Bob cannot view Alice's venue owner analytics
         res_forbidden = self.client.get(f'/api/analytics/venue-owner/{self.owner_profile.id}/', HTTP_X_USER_ID=str(self.vendor_user.id))

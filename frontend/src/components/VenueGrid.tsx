@@ -1,9 +1,13 @@
 import React from 'react';
 import type { Venue } from '../types';
+import type { ListingDateAvailability } from '../services/api';
 import { VenueCard } from './VenueCard';
 
 interface VenueGridProps {
   venues: Venue[];
+  availabilityDate?: string;
+  availabilityByListingId?: Record<number, ListingDateAvailability>;
+  availabilityLoading?: boolean;
   onSelectVenue: (venue: Venue) => void;
   onBookVenue: (venue: Venue) => void;
   emptyMessage?: string;
@@ -11,6 +15,9 @@ interface VenueGridProps {
 
 export const VenueGrid: React.FC<VenueGridProps> = ({
   venues,
+  availabilityDate = '',
+  availabilityByListingId = {},
+  availabilityLoading = false,
   onSelectVenue,
   onBookVenue,
   emptyMessage = 'No Venues Found'
@@ -37,6 +44,9 @@ export const VenueGrid: React.FC<VenueGridProps> = ({
         <VenueCard
           key={venue.id}
           venue={venue}
+          availabilityDate={availabilityDate}
+          dateAvailability={availabilityByListingId[venue.id]}
+          availabilityLoading={availabilityLoading}
           onSelect={onSelectVenue}
           onBook={onBookVenue}
         />

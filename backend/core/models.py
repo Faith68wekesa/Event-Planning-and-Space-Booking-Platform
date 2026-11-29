@@ -469,10 +469,10 @@ class CustomerReminderPreference(models.Model):
 
 
 import os
-from django.core.files.storage import FileSystemStorage
 from django.conf import settings
+from core.storage import PrivateDocumentStorage
 
-private_doc_storage = FileSystemStorage(location=getattr(settings, 'PRIVATE_MEDIA_ROOT', os.path.join(settings.BASE_DIR, 'private_documents')))
+private_doc_storage = PrivateDocumentStorage()
 
 
 def verification_doc_upload_path(instance, filename):

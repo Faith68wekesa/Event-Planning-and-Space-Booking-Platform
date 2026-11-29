@@ -84,6 +84,33 @@ export function cleanImageUrl(url?: string | null, category?: string): string {
     }
   }
 
+  try {
+    const parsed = new URL(trimmed);
+    const octets = parsed.hostname.split('.').map(Number);
+    const isPrivateIpv4 = octets.length === 4
+      && octets.every(octet => Number.isInteger(octet) && octet >= 0 && octet <= 255)
+      && (
+        octets[0] === 10
+        || (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31)
+        || (octets[0] === 192 && octets[1] === 168)
+        || (octets[0] === 169 && octets[1] === 254)
+        || octets[0] === 127
+      );
+    const isLocalHost = parsed.hostname === 'localhost'
+      || parsed.hostname === '::1'
+      || parsed.hostname === '[::1]'
+      || parsed.hostname === '0.0.0.0'
+      || isPrivateIpv4;
+
+    if (parsed.port === '8000' && isLocalHost && typeof window !== 'undefined' && window.location.hostname) {
+      parsed.protocol = window.location.protocol;
+      parsed.hostname = window.location.hostname;
+      return parsed.toString();
+    }
+  } catch {
+    return trimmed;
+  }
+
   return trimmed;
 }
 

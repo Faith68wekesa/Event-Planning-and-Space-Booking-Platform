@@ -7,6 +7,30 @@ import type {
 import { API_BASE_URL } from './apiBase';
 
 const API_BASE = `${API_BASE_URL}/api`;
+type BookingQuery = number | {
+  customer?: number;
+  vendor?: number;
+  owner?: number;
+  user?: number;
+  status?: string;
+};
+
+const getBookingsUrl = (params?: BookingQuery): string => {
+  if (typeof params === 'number') {
+    return `${API_BASE}/bookings/?customer=${params}`;
+  }
+  if (!params) {
+    return `${API_BASE}/bookings/`;
+  }
+
+  const search = new URLSearchParams();
+  if (params.customer) search.append('customer', params.customer.toString());
+  if (params.vendor) search.append('vendor', params.vendor.toString());
+  if (params.owner) search.append('owner', params.owner.toString());
+  if (params.user) search.append('user', params.user.toString());
+  if (params.status) search.append('status', params.status);
+  return `${API_BASE}/bookings/?${search.toString()}`;
+};
 
 export function formatApiError(resData: any, fallback: string): string {
   if (!resData) return fallback;
@@ -124,6 +148,19 @@ export interface ProviderAvailabilitySetting {
 }
 
 export const ApiService = {
+  async getRealtimeTicket(): Promise<string> {
+    const response = await fetch(`${API_BASE}/auth/realtime-ticket/`, {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({}),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || typeof data?.ticket !== 'string') {
+      throw new Error(formatApiError(data, 'Could not authenticate the realtime connection.'));
+    }
+    return data.ticket;
+  },
+
   async getVenues(filters: Partial<FilterState> & { owner?: number; vendor?: number; user?: number; all_status?: boolean } = {}): Promise<Venue[]> {
     try {
       const params = new URLSearchParams();
@@ -322,21 +359,9 @@ export const ApiService = {
     }
   },
 
-  async getBookings(params?: number | { customer?: number; vendor?: number; owner?: number; user?: number; status?: string }): Promise<Booking[]> {
+  async getBookings(params?: BookingQuery): Promise<Booking[]> {
     try {
-      let url = `${API_BASE}/bookings/`;
-      if (typeof params === 'number') {
-        url = `${API_BASE}/bookings/?customer=${params}`;
-      } else if (params) {
-        const sp = new URLSearchParams();
-        if (params.customer) sp.append('customer', params.customer.toString());
-        if (params.vendor) sp.append('vendor', params.vendor.toString());
-        if (params.owner) sp.append('owner', params.owner.toString());
-        if (params.user) sp.append('user', params.user.toString());
-        if (params.status) sp.append('status', params.status);
-        url = `${API_BASE}/bookings/?${sp.toString()}`;
-      }
-      const res = await fetch(url, { headers: getAuthHeaders() });
+      const res = await fetch(getBookingsUrl(params), { headers: getAuthHeaders() });
       if (res.ok) {
         const data = await res.json();
         return Array.isArray(data) ? data : data.results || [];
@@ -347,8 +372,75 @@ export const ApiService = {
     return [];
   },
 
+  async getBookingsStrict(params?: BookingQuery): Promise<Booking[]> {
+    const response = await fetch(getBookingsUrl(params), {
+      headers: getAuthHeaders(),
+    });
+    const data: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(formatApiError(data, `Could not load bookings (${response.status}).`));
+    }
+    if (Array.isArray(data)) {
+      return data as Booking[];
+    }
+    if (data && typeof data === 'object' && 'results' in data && Array.isArray(data.results)) {
+      return data.results as Booking[];
+    }
+    throw new Error('Unexpected bookings response.');
+  },
+
+  async getBookingById(id: number): Promise<Booking> {
+    const response = await fetch(`${API_BASE}/bookings/${id}/`, {
+      headers: getAuthHeaders(),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data) {
+      throw new Error(formatApiError(data, `Could not load booking ${id}.`));
+    }
+    return data as Booking;
+  },
+
+  async getUserById(id: number): Promise<User> {
+    const response = await fetch(`${API_BASE}/users/${id}/`, {
+      headers: getAuthHeaders(),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data) {
+      throw new Error(formatApiError(data, `Could not load user ${id}.`));
+    }
+    return data as User;
+  },
+
+  async getVenueById(id: number): Promise<Venue> {
+    const response = await fetch(`${API_BASE}/venues/${id}/`, {
+      headers: getAuthHeaders(),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data) {
+      throw new Error(formatApiError(data, `Could not load listing ${id}.`));
+    }
+    return data as Venue;
+  },
+
   async getVenueDateAvailability(venueId: number, date: string): Promise<ListingDateAvailability> {
     return fetchDateAvailability(`venues/${venueId}`, date);
+  },
+
+  async getVenueDateAvailabilityBulk(venueIds: number[], date: string): Promise<Record<number, ListingDateAvailability>> {
+    if (venueIds.length === 0) return {};
+
+    const query = new URLSearchParams({
+      date,
+      ids: venueIds.join(','),
+    });
+    const response = await fetch(`${API_BASE}/venues/availability-bulk/?${query.toString()}`);
+    const data = await response.json().catch(() => null);
+
+    if (!response.ok) {
+      throw new Error(formatApiError(data, 'Could not load listing availability.'));
+    }
+
+    return data as Record<number, ListingDateAvailability>;
   },
 
   async getVendorDateAvailability(vendorId: number, date: string): Promise<ListingDateAvailability> {
@@ -770,6 +862,15 @@ export const ApiService = {
       console.error('Failed to fetch reviews:', e);
     }
     return [];
+  },
+
+  async getReviewById(id: number): Promise<Review> {
+    const response = await fetch(`${API_BASE}/reviews/${id}/`);
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data) {
+      throw new Error(formatApiError(data, `Could not load review ${id}.`));
+    }
+    return data as Review;
   },
 
   async submitReview(reviewData: { booking: number; rating: number; comment?: string; user?: number; venue?: number; vendor?: number }): Promise<{ success: boolean; data?: Review; error?: string }> {
@@ -1412,23 +1513,21 @@ export const ApiService = {
     return `${API_BASE}/analytics/admin/export-csv/?${q.toString()}`;
   },
 
-  async getVendorAnalytics(vendorId: number, params: { preset?: string; start_date?: string; end_date?: string } = {}): Promise<VendorAnalyticsData | null> {
-    try {
-      const q = new URLSearchParams();
-      if (params.preset) q.append('preset', params.preset);
-      if (params.start_date) q.append('start_date', params.start_date);
-      if (params.end_date) q.append('end_date', params.end_date);
+  async getVendorAnalytics(vendorId: number, params: { preset?: string; start_date?: string; end_date?: string } = {}): Promise<VendorAnalyticsData> {
+    const q = new URLSearchParams();
+    if (params.preset) q.append('preset', params.preset);
+    if (params.start_date) q.append('start_date', params.start_date);
+    if (params.end_date) q.append('end_date', params.end_date);
 
-      const res = await fetch(`${API_BASE}/analytics/vendor/${vendorId}/?${q.toString()}`, {
-        headers: getAuthHeaders(),
-      });
-      if (res.ok) {
-        return await res.json();
-      }
-    } catch (e) {
-      console.error('Failed to fetch vendor analytics', e);
+    const res = await fetch(`${API_BASE}/analytics/vendor/${vendorId}/?${q.toString()}`, {
+      headers: getAuthHeaders(),
+      cache: 'no-store',
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      throw new Error(formatApiError(data, `Failed to fetch vendor analytics (${res.status}).`));
     }
-    return null;
+    return data as VendorAnalyticsData;
   },
 
   getVendorAnalyticsExportUrl(vendorId: number, params: { preset?: string; start_date?: string; end_date?: string } = {}): string {
@@ -1440,23 +1539,21 @@ export const ApiService = {
     return `${API_BASE}/analytics/vendor/${vendorId}/export-csv/?${q.toString()}`;
   },
 
-  async getVenueOwnerAnalytics(ownerId: number, params: { preset?: string; start_date?: string; end_date?: string } = {}): Promise<VenueOwnerAnalyticsData | null> {
-    try {
-      const q = new URLSearchParams();
-      if (params.preset) q.append('preset', params.preset);
-      if (params.start_date) q.append('start_date', params.start_date);
-      if (params.end_date) q.append('end_date', params.end_date);
+  async getVenueOwnerAnalytics(ownerId: number, params: { preset?: string; start_date?: string; end_date?: string } = {}): Promise<VenueOwnerAnalyticsData> {
+    const q = new URLSearchParams();
+    if (params.preset) q.append('preset', params.preset);
+    if (params.start_date) q.append('start_date', params.start_date);
+    if (params.end_date) q.append('end_date', params.end_date);
 
-      const res = await fetch(`${API_BASE}/analytics/venue-owner/${ownerId}/?${q.toString()}`, {
-        headers: getAuthHeaders(),
-      });
-      if (res.ok) {
-        return await res.json();
-      }
-    } catch (e) {
-      console.error('Failed to fetch venue owner analytics', e);
+    const res = await fetch(`${API_BASE}/analytics/venue-owner/${ownerId}/?${q.toString()}`, {
+      headers: getAuthHeaders(),
+      cache: 'no-store',
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      throw new Error(formatApiError(data, `Failed to fetch venue-owner analytics (${res.status}).`));
     }
-    return null;
+    return data as VenueOwnerAnalyticsData;
   },
 
   getVenueOwnerAnalyticsExportUrl(ownerId: number, params: { preset?: string; start_date?: string; end_date?: string } = {}): string {

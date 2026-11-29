@@ -8,6 +8,7 @@ interface BookingModalProps {
   venue?: Venue | null;
   vendor?: Vendor | null;
   currentUser: User;
+  initialEventDate?: string;
   onClose: () => void;
   onSuccess: (newBooking: Booking) => void;
 }
@@ -16,6 +17,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   venue,
   vendor,
   currentUser,
+  initialEventDate = '',
   onClose,
   onSuccess,
 }) => {
@@ -28,11 +30,13 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   const imageUrl = venue?.image_url || vendor?.logo_url || vendor?.portfolio_images?.[0] || '';
   const listingCapacity = venue ? Number(venue.capacity) : undefined;
   const hasListingCapacity = listingCapacity !== undefined && Number.isFinite(listingCapacity) && listingCapacity > 0;
+  const today = new Date();
+  const minimumEventDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
   const [eventTitle, setEventTitle] = useState('');
   const [eventType, setEventType] = useState('Birthday Party');
   const [customEventType, setCustomEventType] = useState('');
-  const [eventDate, setEventDate] = useState('');
+  const [eventDate, setEventDate] = useState(initialEventDate);
   const [guestCount, setGuestCount] = useState<string>('');
   const [startTime, setStartTime] = useState('15:00');
   const [endTime, setEndTime] = useState('22:00');
@@ -299,7 +303,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                   type="date"
                   required
                   value={eventDate}
-                  min={new Date().toISOString().split('T')[0]}
+                  min={minimumEventDate}
                   onChange={(e) => setEventDate(e.target.value)}
                   style={inputStyle}
                 />

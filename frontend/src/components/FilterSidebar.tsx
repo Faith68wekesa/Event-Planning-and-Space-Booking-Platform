@@ -13,6 +13,9 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
   setFilters,
   activeTab,
 }) => {
+  const today = new Date();
+  const minimumEventDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
   const resetFilters = (e?: React.MouseEvent) => {
     if (e) e.preventDefault();
     setFilters({
@@ -23,6 +26,7 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
       max_price: 5000000,
       min_capacity: 0,
       verified_only: false,
+      event_date: '',
     });
   };
 
@@ -52,6 +56,20 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
       </div>
 
       <div style={{ display: 'grid', gap: '16px' }}>
+        <div>
+          <label htmlFor="listing-event-date" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>
+            Planned Event Date
+          </label>
+          <input
+            id="listing-event-date"
+            type="date"
+            min={minimumEventDate}
+            value={filters.event_date}
+            onChange={(e) => setFilters({ ...filters, event_date: e.target.value })}
+            style={{ width: '100%', maxWidth: '100%' }}
+          />
+        </div>
+
         {activeTab === 'venues' ? (
           <>
             <div>

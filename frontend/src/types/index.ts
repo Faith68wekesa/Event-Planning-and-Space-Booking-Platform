@@ -281,6 +281,7 @@ export interface FilterState {
   max_price: number;
   min_capacity: number;
   verified_only: boolean;
+  event_date: string;
 }
 
 export interface PlatformStats {
@@ -505,6 +506,7 @@ export interface VendorServicePerformance {
   category: string;
   views: number;
   requests: number;
+  confirmed_bookings: number;
   conversion_rate: number;
 }
 

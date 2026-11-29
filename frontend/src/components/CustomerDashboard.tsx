@@ -39,9 +39,11 @@ import { MyEventsView } from './MyEventsView';
 import { MpesaPaymentModal } from './MpesaPaymentModal'; // <-- Added M-Pesa Modal
 import { getPaymentByBooking, type PaymentRecord } from '../services/mpesa'; // <-- Added Payment API
 import { VenueGrid } from './VenueGrid';
+import { realtimeClient } from '../services/realtime';
 
 interface CustomerDashboardProps {
   bookings: Booking[];
+  onBookingsChanged?: (bookings: Booking[]) => void;
   currentUser: any;
   onCancelBooking: (id: number) => void;
   handleSelectVenueWithTracking: (venue: Venue, source?: string) => void;
@@ -55,6 +57,7 @@ interface CustomerDashboardProps {
 
 export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   bookings = [],
+  onBookingsChanged,
   currentUser,
   onCancelBooking: _onCancelBooking,
   handleSelectVenueWithTracking,
@@ -376,8 +379,15 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   useEffect(() => {
     syncNotifications();
     syncReminderPreferences();
-    const interval = setInterval(syncNotifications, 15000);
-    return () => clearInterval(interval);
+    return realtimeClient.subscribe((event) => {
+      if (
+        event.type === 'NOTIFICATION_CREATED' ||
+        event.type === 'NOTIFICATION_UPDATED' ||
+        event.type === 'NOTIFICATIONS_READ'
+      ) {
+        void syncNotifications();
+      }
+    });
   }, [syncNotifications, syncReminderPreferences]);
 
   // Live Customer Bookings State (Auto-sync with backend changes)
@@ -392,16 +402,17 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
     if (!currentUser?.id) return;
     if (showIndicator) setIsRefreshingBookings(true);
     try {
-      const fresh = await ApiService.getBookings(currentUser.id);
+      const fresh = await ApiService.getBookingsStrict(currentUser.id);
       if (Array.isArray(fresh)) {
         setLocalBookings(fresh);
+        onBookingsChanged?.(fresh);
       }
     } catch (e) {
       console.error('Error fetching fresh bookings:', e);
     } finally {
       if (showIndicator) setIsRefreshingBookings(false);
     }
-  }, [currentUser?.id]);
+  }, [currentUser?.id, onBookingsChanged]);
 
   // Fetch M-Pesa payments for active bookings
   const syncPayments = useCallback(async () => {
@@ -451,13 +462,38 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   useEffect(() => {
     const handleFocus = () => syncBookings();
     window.addEventListener('focus', handleFocus);
-    // Light background poll every 5 seconds to catch live approvals
-    const interval = setInterval(() => syncBookings(), 5000);
     return () => {
       window.removeEventListener('focus', handleFocus);
-      clearInterval(interval);
     };
   }, [syncBookings]);
+
+  useEffect(() => realtimeClient.subscribe((event) => {
+    if (event.type === 'CONNECTION_RESTORED') {
+      void syncBookings();
+      void syncNotifications();
+      void fetchEvents();
+    } else if (
+      event.type === 'BOOKING_STATUS_UPDATED' ||
+      event.type === 'NEW_BOOKING' ||
+      event.type === 'BOOKING_REMOVED'
+    ) {
+      void syncBookings();
+    } else if (
+      event.type === 'CUSTOMER_EVENT_CREATED' ||
+      event.type === 'CUSTOMER_EVENT_UPDATED' ||
+      event.type === 'CUSTOMER_EVENT_REMOVED' ||
+      event.type === 'EVENT_TASK_CREATED' ||
+      event.type === 'EVENT_TASK_UPDATED' ||
+      event.type === 'EVENT_TASK_REMOVED'
+    ) {
+      void fetchEvents();
+    }
+  }), [
+    activeTab,
+    fetchEvents,
+    syncBookings,
+    syncNotifications,
+  ]);
 
   // Customer Reviews State
   const [reviewModalBooking, setReviewModalBooking] = useState<Booking | null>(null);
@@ -618,12 +654,23 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   useEffect(() => {
     if (activeTab === 'messages' && selectedPartnerId) {
       fetchThreadMessages(selectedPartnerId);
-      const interval = setInterval(() => {
-        fetchThreadMessages(selectedPartnerId);
-      }, 4000);
-      return () => clearInterval(interval);
     }
   }, [activeTab, selectedPartnerId, fetchThreadMessages]);
+
+  useEffect(() => realtimeClient.subscribe((event) => {
+    if (event.type === 'CONNECTION_RESTORED') {
+      void fetchConversations();
+      if (activeTab === 'messages' && selectedPartnerId) {
+        void fetchThreadMessages(selectedPartnerId);
+      }
+      return;
+    }
+    if (event.type !== 'NEW_MESSAGE') return;
+    void fetchConversations();
+    if (activeTab === 'messages' && event.sender_id === selectedPartnerId && selectedPartnerId) {
+      void fetchThreadMessages(selectedPartnerId);
+    }
+  }), [activeTab, fetchConversations, fetchThreadMessages, selectedPartnerId]);
 
   const handleSendMessage = async () => {
     if (!messageDraft.trim() || !currentUser?.id || !selectedPartnerId) return;
@@ -3196,22 +3243,6 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                     </div>
                   </div>
                 </div>
-
-                <div style={{ borderTop: '1px solid #f1f5f9' }} />
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div>
-                    <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 700, color: '#0f172a' }}>
-                      SMS Alerts
-                    </h4>
-                    <p style={{ margin: 0, fontSize: '0.82rem', color: '#64748b' }}>
-                      Receive instant SMS confirmations for approved venue dates.
-                    </p>
-                  </div>
-                  <input type="checkbox" defaultChecked style={{ width: '20px', height: '20px', accentColor: '#0d8a73' }} />
-                </div>
-
-                <div style={{ borderTop: '1px solid #f1f5f9' }} />
 
               </div>
             </div>

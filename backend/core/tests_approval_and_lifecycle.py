@@ -186,6 +186,55 @@ class AdminApprovalAndLifecycleTestCase(TestCase):
         orphan_detail = self.client.get(f'/api/venues/{orphaned_venue.id}/')
         self.assertEqual(orphan_detail.status_code, status.HTTP_404_NOT_FOUND)
 
+    def test_bulk_availability_shows_remaining_capacity_and_full_dates(self):
+        venue = Venue.objects.create(
+            owner=self.owner_profile,
+            title='Capacity Check Venue',
+            category='WEDDING',
+            location='Nyeri County, Kenya',
+            capacity=100,
+            price_per_day=40000,
+            approval_status='APPROVED',
+            is_verified=True,
+            is_available=True,
+        )
+        Booking.objects.create(
+            customer=self.customer,
+            venue=venue,
+            event_title='Partial Capacity Event',
+            event_type='Wedding Reception',
+            event_date='2026-12-10',
+            guest_count=40,
+            total_price=40000,
+            status='APPROVED',
+        )
+        Booking.objects.create(
+            customer=self.customer,
+            venue=venue,
+            event_title='Full Capacity Event',
+            event_type='Wedding Reception',
+            event_date='2026-12-11',
+            guest_count=100,
+            total_price=40000,
+            status='APPROVED',
+        )
+
+        available_response = self.client.get('/api/venues/availability-bulk/', {
+            'date': '2026-12-10',
+            'ids': str(venue.id),
+        })
+        full_response = self.client.get('/api/venues/availability-bulk/', {
+            'date': '2026-12-11',
+            'ids': str(venue.id),
+        })
+
+        self.assertEqual(available_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(available_response.data[str(venue.id)]['remaining_capacity'], 60)
+        self.assertEqual(available_response.data[str(venue.id)]['status'], 'AVAILABLE')
+        self.assertEqual(full_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(full_response.data[str(venue.id)]['remaining_capacity'], 0)
+        self.assertEqual(full_response.data[str(venue.id)]['status'], 'FULL')
+
     def test_providers_can_view_own_pending_listings(self):
         """Venue owners can view their own listings even if pending."""
         pending_venue = Venue.objects.create(

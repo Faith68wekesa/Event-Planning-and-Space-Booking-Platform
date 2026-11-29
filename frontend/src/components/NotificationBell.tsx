@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { ApiService } from '../services/api';
 import type { NotificationItem } from '../types';
+import { realtimeClient } from '../services/realtime';
 
 interface NotificationBellProps {
   userId?: number | string | null;
@@ -19,32 +20,34 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const unreadCount = notifications.filter(notification => !notification.is_read).length;
 
+  const syncNotifications = useCallback(async () => {
+    if (!userId) return;
+    try {
+      const items = await ApiService.getNotifications(userId);
+      setNotifications(items);
+      setLoadError(false);
+    } catch {
+      setLoadError(true);
+    }
+  }, [userId]);
+
   useEffect(() => {
     if (!userId) {
       setNotifications([]);
       return;
     }
 
-    let cancelled = false;
-    const syncNotifications = async () => {
-      try {
-        const items = await ApiService.getNotifications(userId);
-        if (!cancelled) {
-          setNotifications(items);
-          setLoadError(false);
-        }
-      } catch {
-        if (!cancelled) setLoadError(true);
-      }
-    };
-
     void syncNotifications();
-    const interval = window.setInterval(() => void syncNotifications(), 15000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-    };
-  }, [userId]);
+    return realtimeClient.subscribe((event) => {
+      if (
+        event.type === 'NOTIFICATION_CREATED' ||
+        event.type === 'NOTIFICATION_UPDATED' ||
+        event.type === 'NOTIFICATIONS_READ'
+      ) {
+        void syncNotifications();
+      }
+    });
+  }, [userId, syncNotifications]);
 
   useEffect(() => {
     if (!isOpen) return;

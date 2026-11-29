@@ -4,12 +4,16 @@ import { X, ShieldCheck, MapPin, Users, Star, CheckCircle2, ArrowRight, MessageC
 import toast from 'react-hot-toast';
 import { cleanImageUrl } from '../utils/imageUtils';
 import { ApiService } from '../services/api';
+import type { ListingDateAvailability } from '../services/api';
 
 interface VenueModalProps {
   venue: Venue;
   currentUser?: any;
   onClose: () => void;
   onBook: (venue: Venue) => void;
+  availabilityDate?: string;
+  dateAvailability?: ListingDateAvailability;
+  availabilityLoading?: boolean;
   onMessage?: (target: { recipientId?: number; name: string; venueId?: number }) => void;
 }
 
@@ -20,7 +24,16 @@ const isServiceListing = (venue: Venue): boolean => {
   return Boolean(venue.vendor || venue.vendor_name || Number(venue.capacity) === 0 || LEGACY_SERVICE_CATEGORIES.has(venue.category));
 };
 
-export const VenueModal: React.FC<VenueModalProps> = ({ venue, currentUser, onClose, onBook, onMessage }) => {
+export const VenueModal: React.FC<VenueModalProps> = ({
+  venue,
+  currentUser,
+  onClose,
+  onBook,
+  availabilityDate = '',
+  dateAvailability,
+  availabilityLoading = false,
+  onMessage,
+}) => {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loadingReviews, setLoadingReviews] = useState<boolean>(true);
   const [showMessageModal, setShowMessageModal] = useState<boolean>(false);
@@ -32,6 +45,8 @@ export const VenueModal: React.FC<VenueModalProps> = ({ venue, currentUser, onCl
     .filter(image => Boolean(image.safeUrl));
   const visiblePortfolioImages = portfolioImages.slice(0, 5);
   const hasGuestCapacity = Number(venue.capacity) > 0;
+  const today = new Date();
+  const minimumEventDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
   useEffect(() => {
     if (portfolioGalleryIndex === null) return;
@@ -63,7 +78,7 @@ export const VenueModal: React.FC<VenueModalProps> = ({ venue, currentUser, onCl
   }, [venue?.id, currentUser?.id]);
 
   // Date availability checker state (accessible to anyone, even logged out)
-  const [checkDate, setCheckDate] = useState<string>('');
+  const [checkDate, setCheckDate] = useState<string>(availabilityDate);
   const [checkingAvailability, setCheckingAvailability] = useState<boolean>(false);
   const [availabilityResult, setAvailabilityResult] = useState<{
     checked: boolean;
@@ -71,6 +86,21 @@ export const VenueModal: React.FC<VenueModalProps> = ({ venue, currentUser, onCl
     message: string;
     statusType: 'AVAILABLE' | 'UNAVAILABLE' | 'BOOKED' | 'CAPACITY_NEEDED' | 'UNKNOWN';
   } | null>(null);
+
+  useEffect(() => {
+    setCheckDate(availabilityDate);
+    if (!availabilityDate || !dateAvailability || dateAvailability.date !== availabilityDate) {
+      setAvailabilityResult(null);
+      return;
+    }
+
+    setAvailabilityResult({
+      checked: true,
+      available: dateAvailability.available,
+      statusType: dateAvailability.status === 'FULL' ? 'BOOKED' : dateAvailability.status,
+      message: dateAvailability.message,
+    });
+  }, [venue.id, availabilityDate, dateAvailability]);
 
   const handleCheckDateAvailability = async () => {
     if (!checkDate) {
@@ -189,7 +219,7 @@ export const VenueModal: React.FC<VenueModalProps> = ({ venue, currentUser, onCl
             <div style={{ position: 'absolute', top: '16px', left: '16px' }}>
               {venue.is_verified ? (
                 <span className="badge-verified">
-                  <ShieldCheck size={16} /> Verified Platform Venue
+                  <ShieldCheck size={16} /> Verified Platform {isService ? 'Service' : 'Venue'}
                 </span>
               ) : (
                 <span className="badge-unverified">Unverified Listing</span>
@@ -325,7 +355,7 @@ export const VenueModal: React.FC<VenueModalProps> = ({ venue, currentUser, onCl
             <div className="listing-detail-availability-controls" style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
               <input
                 type="date"
-                min={new Date().toISOString().split('T')[0]}
+                min={minimumEventDate}
                 value={checkDate}
                 onChange={(e) => {
                   setCheckDate(e.target.value);
@@ -436,6 +466,11 @@ export const VenueModal: React.FC<VenueModalProps> = ({ venue, currentUser, onCl
                   </button>
                 )}
               </div>
+            )}
+            {availabilityDate && availabilityLoading && !availabilityResult && (
+              <p role="status" style={{ margin: '14px 0 0', color: '#64748b', fontSize: '0.85rem' }}>
+                Checking remaining capacity for {availabilityDate}...
+              </p>
             )}
           </div>
 

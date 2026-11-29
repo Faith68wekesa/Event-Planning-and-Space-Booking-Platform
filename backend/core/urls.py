@@ -8,6 +8,7 @@ from .views import (
     send_otp, verify_otp, reset_password,
     upload_profile_picture, upload_listing_image,
     register_user, login_user, request_role,
+    realtime_ticket,
     NotificationViewSet, CustomerReminderPreferenceView,
     refresh_all_ratings, VerificationDocumentViewSet,
     track_user_interaction, admin_analytics, export_admin_analytics_csv,
@@ -39,6 +40,7 @@ urlpatterns = [
 
     path('auth/register/', register_user, name='register-user'),
     path('auth/login/', login_user, name='login-user'),
+    path('auth/realtime-ticket/', realtime_ticket, name='realtime-ticket'),
     path('auth/request-role/', request_role, name='request-role'),
     path('vendors/<int:vendor_id>/dashboard/', VendorDashboardView.as_view(), name='vendor-dashboard'),
     path('vendors/<int:vendor_id>/bookings/', VendorBookingsView.as_view(), name='vendor-bookings'),

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import type { UserRole, Venue, Vendor, VenueOwner, Booking, PlatformStats, FilterState } from './types';
 import { ApiService, setApiCurrentUserId, setApiAuthToken } from './services/api.ts';
+import type { ListingDateAvailability } from './services/api.ts';
 import { LandingPage } from './components/LandingPage.tsx';
 import { Navbar } from './components/Navbar.tsx';
 import { HeroSearch } from './components/HeroSearch.tsx';
@@ -16,6 +17,7 @@ import { BackButton } from './components/BackButton.tsx';
 import type { User as UserType } from './types';
 import { Toaster, toast } from 'react-hot-toast';
 import { LogOut } from 'lucide-react';
+import { realtimeClient } from './services/realtime';
 
 const VENUE_CATEGORY_CODES = new Set([
   'WEDDING',
@@ -129,11 +131,15 @@ export const App: React.FC = () => {
     max_price: 5000000,
     min_capacity: 0,
     verified_only: false,
+    event_date: '',
   });
 
   const [venues, setVenues] = useState<Venue[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [services, setServices] = useState<Venue[]>([]);
+  const [availabilityByListingId, setAvailabilityByListingId] = useState<Record<number, ListingDateAvailability>>({});
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
+  const availabilityRequestId = useRef(0);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [stats, setStats] = useState<PlatformStats>({
     total_venues: 0,
@@ -163,10 +169,31 @@ export const App: React.FC = () => {
   };
 
   const loadData = async () => {
+    const requestId = ++availabilityRequestId.current;
+    const shouldLoadAvailability = Boolean(
+      filters.event_date && ['venues', 'services', 'vendors'].includes(activeTab)
+    );
+    setAvailabilityByListingId({});
+    setAvailabilityLoading(shouldLoadAvailability);
+
     const fetchedVenues = await ApiService.getVenues(filters);
     const fetchedVendors = await ApiService.getVendors(filters);
     const fetchedStats = await ApiService.getStats();
 
+    let fetchedAvailability: Record<number, ListingDateAvailability> = {};
+    if (shouldLoadAvailability && fetchedVenues.length > 0) {
+      try {
+        fetchedAvailability = await ApiService.getVenueDateAvailabilityBulk(
+          fetchedVenues.map((listing) => listing.id),
+          filters.event_date
+        );
+      } catch (error) {
+        console.error('Failed to load listing capacity for the selected date:', error);
+        toast.error('Could not load capacity for that date. Open listing details to check again.');
+      }
+    }
+
+    if (requestId !== availabilityRequestId.current) return;
     setVenues(fetchedVenues.filter(
       (listing) => listing.listing_type === 'VENUE'
     ));
@@ -177,6 +204,8 @@ export const App: React.FC = () => {
 
     setVendors(fetchedVendors);
     setStats(fetchedStats);
+    setAvailabilityByListingId(fetchedAvailability);
+    setAvailabilityLoading(false);
 
     // Track search or category exploration
     if (filters.search && filters.search.trim().length > 0) {
@@ -254,6 +283,40 @@ export const App: React.FC = () => {
       setBookings([]);
     }
   }, [currentUser, currentVendor, currentVenueOwner, activeTab]);
+
+  useEffect(() => {
+    if (!currentUser?.id) {
+      realtimeClient.disconnect();
+      return;
+    }
+
+    realtimeClient.connect(Number(currentUser.id), ApiService.getRealtimeTicket);
+    return () => realtimeClient.disconnect(Number(currentUser.id));
+  }, [currentUser?.id]);
+
+  useEffect(() => realtimeClient.subscribe((event) => {
+    const message = event.message || 'There is a new update.';
+    switch (event.type) {
+      case 'NEW_BOOKING':
+        toast(`🔔 New Booking\n${message}`);
+        break;
+      case 'BOOKING_STATUS_UPDATED':
+        toast(`🔔 Booking Updated\n${message}`);
+        break;
+      case 'NEW_MESSAGE':
+        toast(`🔔 New Message\n${message}`);
+        break;
+      case 'LISTING_APPROVED':
+      case 'LISTING_REJECTED':
+        toast(`🔔 Listing Updated\n${message}`);
+        break;
+      case 'NEW_REVIEW':
+        toast(`🔔 New Review\n${message}`);
+        break;
+      default:
+        break;
+    }
+  }), []);
 
   const handleLogout = () => {
     setShowLogoutConfirmation(true);
@@ -516,12 +579,18 @@ export const App: React.FC = () => {
                       {activeTab === 'venues' ? (
                         <VenueGrid
                           venues={venues}
+                          availabilityDate={filters.event_date}
+                          availabilityByListingId={availabilityByListingId}
+                          availabilityLoading={availabilityLoading}
                           onSelectVenue={(venue) => handleSelectVenueWithTracking(venue, 'catalog_grid')}
                           onBookVenue={handleInterceptBook}
                         />
                       ) : activeTab === 'services' ? (
                         <VenueGrid
                           venues={services}
+                          availabilityDate={filters.event_date}
+                          availabilityByListingId={availabilityByListingId}
+                          availabilityLoading={availabilityLoading}
                           onSelectVenue={(service) => handleSelectVenueWithTracking(service, 'catalog_grid')}
                           onBookVenue={handleInterceptBook}
                           emptyMessage="No Services Found"
@@ -529,6 +598,9 @@ export const App: React.FC = () => {
                       ) : (
                         <VenueGrid
                           venues={services}
+                          availabilityDate={filters.event_date}
+                          availabilityByListingId={availabilityByListingId}
+                          availabilityLoading={availabilityLoading}
                           onSelectVenue={(service) => handleSelectVenueWithTracking(service, 'catalog_grid')}
                           onBookVenue={handleInterceptBook}
                           emptyMessage="No Service Listings Found"
@@ -542,6 +614,7 @@ export const App: React.FC = () => {
               {(activeTab === 'my-bookings' || activeTab === 'my-events') && (
                 <CustomerDashboard
                   bookings={bookings}
+                  onBookingsChanged={setBookings}
                   currentUser={currentUser}
                   initialTab={customerChatPartnerId ? 'messages' : (activeTab === 'my-events' ? 'events' : 'dashboard')}
                   initialChatPartnerId={customerChatPartnerId}
@@ -596,6 +669,9 @@ export const App: React.FC = () => {
             currentUser={currentUser}
             onClose={handleCloseVenueModal}
             onBook={(v) => setBookingTargetVenue(v)}
+            availabilityDate={filters.event_date}
+            dateAvailability={availabilityByListingId[selectedVenue.id]}
+            availabilityLoading={availabilityLoading}
             onMessage={(target) => {
               setSelectedVenue(null);
               if (target?.recipientId) {
@@ -610,6 +686,7 @@ export const App: React.FC = () => {
           <BookingModal
             venue={bookingTargetVenue}
             currentUser={currentUser}
+            initialEventDate={filters.event_date}
             onClose={() => {
               setBookingTargetVenue(null);
             }}

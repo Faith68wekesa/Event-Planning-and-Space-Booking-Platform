@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import type { Venue, Vendor, VenueOwner, VerificationStatus, User, Booking, Review, PlatformStats, BookingStatus, VerificationDocument, AdminAnalyticsData, NotificationItem } from '../types';
 import {
   ShieldCheck, Building2, UserCheck,
@@ -16,6 +16,7 @@ import type { AdminMenuItemId } from './AdminSidebar';
 import { TrendLineChart, HorizontalBarChart, StatusDistributionChart, ConversionFunnelChart, PeakDaysBarChart } from './AnalyticsCharts';
 import './admin-sidebar.css';
 import { cleanImageUrl } from '../utils/imageUtils';
+import { realtimeClient, type RealtimeEvent } from '../services/realtime';
 
 interface AdminDashboardProps {
   venues: Venue[];
@@ -213,7 +214,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }, [activeTab, analyticsPreset]);
 
   // Initial load
-  const loadAdminData = async () => {
+  const loadAdminData = useCallback(async () => {
     if (!isAdmin) return;
     setLoading(true);
     try {
@@ -242,13 +243,118 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentUser?.id, isAdmin]);
 
   useEffect(() => {
     if (isAdmin) {
-      loadAdminData();
+      void loadAdminData();
     }
-  }, [isAdmin]);
+  }, [isAdmin, loadAdminData]);
+
+  useEffect(() => realtimeClient.subscribe((event: RealtimeEvent) => {
+    if (!isAdmin) return;
+
+    const syncAdminEvent = async () => {
+      try {
+        if (event.type === 'CONNECTION_RESTORED') {
+          await loadAdminData();
+          return;
+        }
+
+        if (event.type === 'USER_CREATED' || event.type === 'USER_STATUS_UPDATED') {
+          if (typeof event.user_id === 'number') {
+            const user = await ApiService.getUserById(event.user_id);
+            setUsers((current) => [
+              user,
+              ...current.filter((item) => item.id !== user.id),
+            ]);
+          }
+          return;
+        }
+
+        if (event.type === 'USER_REMOVED' && typeof event.user_id === 'number') {
+          setUsers((current) => current.filter((item) => item.id !== event.user_id));
+          return;
+        }
+
+        if (
+          event.type === 'NEW_BOOKING' ||
+          event.type === 'BOOKING_STATUS_UPDATED'
+        ) {
+          if (event.booking_id) {
+            const booking = await ApiService.getBookingById(event.booking_id);
+            setBookings((current) => [
+              booking,
+              ...current.filter((item) => item.id !== booking.id),
+            ]);
+          }
+          setStats(await ApiService.getStats());
+          if (activeTab === 'analytics') void fetchAnalyticsData();
+          return;
+        }
+
+        if (event.type === 'BOOKING_REMOVED' && event.booking_id) {
+          setBookings((current) => current.filter((item) => item.id !== event.booking_id));
+          setStats(await ApiService.getStats());
+          return;
+        }
+
+        if (
+          ['LISTING_CREATED', 'LISTING_UPDATED', 'LISTING_APPROVED', 'LISTING_REJECTED', 'LISTING_STATUS_UPDATED'].includes(event.type) &&
+          event.listing_id
+        ) {
+          const listing = await ApiService.getVenueById(event.listing_id);
+          setVenues((current) => [
+            listing,
+            ...current.filter((item) => item.id !== listing.id),
+          ]);
+          setStats(await ApiService.getStats());
+          if (activeTab === 'analytics') void fetchAnalyticsData();
+          return;
+        }
+
+        if (event.type === 'LISTING_REMOVED' && event.listing_id) {
+          setVenues((current) => current.filter((item) => item.id !== event.listing_id));
+          setStats(await ApiService.getStats());
+          return;
+        }
+
+        if (event.type === 'NEW_REVIEW' || event.type === 'REVIEW_UPDATED') {
+          if (event.review_id) {
+            const review = await ApiService.getReviewById(event.review_id);
+            setReviews((current) => [
+              review,
+              ...current.filter((item) => item.id !== review.id),
+            ]);
+          }
+          setStats(await ApiService.getStats());
+          if (activeTab === 'analytics') void fetchAnalyticsData();
+          return;
+        }
+
+        if (event.type === 'REVIEW_REMOVED' && event.review_id) {
+          setReviews((current) => current.filter((item) => item.id !== event.review_id));
+          setStats(await ApiService.getStats());
+          return;
+        }
+
+        if (event.type === 'NOTIFICATION_CREATED' && event.target_tab === 'verifications') {
+          setVerificationDocuments(await ApiService.getVerificationDocuments());
+        }
+      } catch (error) {
+        console.error(`Could not apply realtime admin update (${event.type}):`, error);
+      }
+    };
+
+    void syncAdminEvent();
+  }), [
+    activeTab,
+    analyticsPreset,
+    customEndDate,
+    customStartDate,
+    isAdmin,
+    loadAdminData,
+  ]);
 
   const handleOpenNotification = (notification: NotificationItem) => {
     const adminTabs: AdminTab[] = [
@@ -639,6 +745,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       (user.is_vendor && !user.is_venue_owner) ||
       (hasVendorProfile(user) && !hasVenueOwnerProfile(user))
   );
+  const isBusinessUser = (user: User) =>
+    user.is_provider === true ||
+    ['PROVIDER', 'VENDOR', 'VENUE_OWNER'].includes(user.role) ||
+    user.is_vendor === true ||
+    user.is_venue_owner === true ||
+    hasVendorProfile(user) ||
+    hasVenueOwnerProfile(user);
+  const hasApprovedBusinessProfile = (user: User) =>
+    vendors.some(vendor =>
+      Number(vendor.user) === user.id &&
+      vendor.is_verified &&
+      vendor.verification_status === 'APPROVED'
+    ) ||
+    venueOwners.some(owner =>
+      Number(owner.user) === user.id &&
+      owner.is_verified &&
+      owner.verification_status === 'APPROVED'
+    );
+  const isUserActiveInAdminList = (user: User) =>
+    user.is_active !== false &&
+    (!isBusinessUser(user) || hasApprovedBusinessProfile(user));
 
   const filteredUsers = users.filter(u => {
     if (userRoleFilter !== 'ALL' && u.role !== userRoleFilter) return false;
@@ -1225,10 +1352,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               borderRadius: '6px',
                               fontSize: '0.75rem',
                               fontWeight: 700,
-                              background: u.is_active !== false ? '#ecfdf5' : '#fee2e2',
-                              color: u.is_active !== false ? '#059669' : '#dc2626',
+                              background: isUserActiveInAdminList(u) ? '#ecfdf5' : '#fee2e2',
+                              color: isUserActiveInAdminList(u) ? '#059669' : '#dc2626',
                             }}>
-                              {u.is_active !== false ? 'Active' : 'Inactive'}
+                              {isUserActiveInAdminList(u) ? 'Active' : 'Inactive'}
                             </span>
                           </td>
                           <td style={{ padding: '14px 16px', textAlign: 'right' }}>

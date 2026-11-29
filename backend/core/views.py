@@ -24,6 +24,7 @@ from .services.reminder_service import evaluate_and_generate_reminders
 from .services import mpesa as mpesa_service
 from .location_utils import nyeri_county_location_filter
 from django.core.mail import send_mail
+from django.core import signing
 from django.core.validators import validate_email
 from django.core.exceptions import ValidationError as DjangoValidationError
 import logging
@@ -36,9 +37,10 @@ from django.utils import timezone
 from django.conf import settings
 from django.http import Http404
 from rest_framework.exceptions import PermissionDenied, ValidationError
-from django.core.files.storage import FileSystemStorage
+from django.core.files.storage import default_storage
 from rest_framework.parsers import MultiPartParser, FormParser
 from .services import payouts as payout_service
+from .realtime import publish_realtime_event
 from .ml.recommender import (
     get_venue_recommendations as compute_venue_recommendations,
     get_vendor_recommendations as compute_vendor_recommendations,
@@ -140,6 +142,30 @@ def _get_date_availability_data(
     if capacity is None:
         capacity = setting.max_guests if setting else 0
 
+    booked_guests = bookings.filter(
+        event_date=event_date,
+        status__in=['APPROVED', 'COMPLETED'],
+    ).aggregate(total=Sum('guest_count'))['total'] or 0
+
+    return _build_date_availability_data(
+        event_date=event_date,
+        target_name=target_name,
+        capacity=capacity,
+        listing_is_available=listing_is_available,
+        setting=setting,
+        booked_guests=booked_guests,
+    )
+
+
+def _build_date_availability_data(
+    *,
+    event_date,
+    target_name,
+    capacity,
+    listing_is_available,
+    setting,
+    booked_guests,
+):
     date_key = event_date.isoformat()
     unavailable_dates = []
     day_statuses = {}
@@ -150,10 +176,6 @@ def _get_date_availability_data(
         day_statuses.get(date_key) == 'UNAVAILABLE'
         or date_key in unavailable_dates
     )
-    booked_guests = bookings.filter(
-        event_date=event_date,
-        status__in=['APPROVED', 'COMPLETED'],
-    ).aggregate(total=Sum('guest_count'))['total'] or 0
     total_capacity = max(0, int(capacity or 0))
     remaining_capacity = max(0, total_capacity - booked_guests)
 
@@ -813,6 +835,74 @@ class VenueViewSet(viewsets.ModelViewSet):
             listing_is_available=venue.is_available,
         ))
 
+    @action(detail=False, methods=['get'], url_path='availability-bulk', permission_classes=[AllowAny])
+    def availability_bulk(self, request):
+        event_date = _parse_availability_date(request)
+        raw_ids = request.query_params.get('ids', '')
+        try:
+            venue_ids = list(dict.fromkeys(
+                int(value.strip())
+                for value in raw_ids.split(',')
+                if value.strip()
+            ))
+        except ValueError:
+            raise ValidationError({'ids': 'Listing IDs must be comma-separated integers.'})
+
+        if not venue_ids:
+            raise ValidationError({'ids': 'At least one listing ID is required.'})
+        if len(venue_ids) > 100:
+            raise ValidationError({'ids': 'A maximum of 100 listing IDs may be checked at once.'})
+
+        venues = list(_get_public_catalog_queryset(
+            queryset=Venue.objects.select_related('owner__user', 'vendor__user'),
+            include_unavailable=True,
+        ).filter(pk__in=venue_ids))
+
+        if not venues:
+            return Response({})
+
+        booked_guests_by_venue = dict(
+            Booking.objects.filter(
+                venue_id__in=[venue.pk for venue in venues],
+                event_date=event_date,
+                status__in=['APPROVED', 'COMPLETED'],
+            )
+            .values('venue_id')
+            .annotate(total=Sum('guest_count'))
+            .values_list('venue_id', 'total')
+        )
+
+        provider_users = {
+            venue.owner.user_id: venue.owner.user
+            for venue in venues
+            if venue.owner and venue.owner.user
+        }
+        provider_users.update({
+            venue.vendor.user_id: venue.vendor.user
+            for venue in venues
+            if venue.vendor and venue.vendor.user
+        })
+        settings_by_user = {
+            setting.user_id: setting
+            for setting in ProviderAvailabilitySetting.objects.filter(
+                user_id__in=provider_users
+            )
+        }
+
+        return Response({
+            str(venue.pk): _build_date_availability_data(
+                event_date=event_date,
+                target_name=venue.title,
+                capacity=venue.capacity,
+                listing_is_available=venue.is_available,
+                setting=settings_by_user.get(
+                    venue.owner.user_id if venue.owner else venue.vendor.user_id
+                ),
+                booked_guests=booked_guests_by_venue.get(venue.pk, 0),
+            )
+            for venue in venues
+        })
+
     def perform_create(self, serializer):
         user = self.request.user
         vendor_profile = getattr(user, 'vendor_profile', None)
@@ -1125,12 +1215,9 @@ class BookingViewSet(viewsets.ModelViewSet):
                 )
             )
             if overdue_bookings:
-                overdue_ids = [booking.id for booking in overdue_bookings]
-                Booking.objects.filter(
-                    id__in=overdue_ids,
-                    status='APPROVED',
-                ).update(status='COMPLETED')
                 for booking in overdue_bookings:
+                    booking.status = 'COMPLETED'
+                    booking.save(update_fields=['status', 'updated_at'])
                     listing_name = _get_booking_listing_name(booking)
                     Notification.objects.create(
                         user=booking.customer,
@@ -2266,13 +2353,13 @@ def upload_profile_picture(request, user_id):
         return Response({'error': 'No file provided'}, status=status.HTTP_400_BAD_REQUEST)
 
     upload = request.FILES['file']
-    fs = FileSystemStorage(location=settings.MEDIA_ROOT)
-    
+
     ext = upload.name.split('.')[-1]
     filename = f"user_{user_id}_{timezone.now().strftime('%Y%m%d%H%M%S')}.{ext}"
-    saved_name = fs.save(filename, upload)
-    
-    file_url = request.build_absolute_uri(settings.MEDIA_URL + saved_name)
+    saved_name = default_storage.save(filename, upload)
+    file_url = default_storage.url(saved_name)
+    if file_url.startswith('/'):
+        file_url = request.build_absolute_uri(file_url)
     
     user.avatar_url = file_url
     user.save()
@@ -2415,6 +2502,17 @@ def login_user(request):
         return Response(response_data, status=status.HTTP_200_OK)
     else:
         return Response({'error': 'Invalid credentials. Please verify your password.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def realtime_ticket(request):
+    ticket = signing.dumps(
+        {'user_id': request.user.pk},
+        salt='core.realtime.websocket',
+        compress=True,
+    )
+    return Response({'ticket': ticket})
 
 
 def _ensure_provider_profiles(user, include_vendor=True, include_venue_owner=True):
@@ -2572,7 +2670,13 @@ class NotificationViewSet(viewsets.ModelViewSet):
             else:
                 return Response({'error': 'Authentication required'}, status=status.HTTP_401_UNAUTHORIZED)
 
-        Notification.objects.filter(user=user, is_read=False).update(is_read=True)
+        updated_count = Notification.objects.filter(user=user, is_read=False).update(is_read=True)
+        if updated_count:
+            publish_realtime_event(
+                'NOTIFICATIONS_READ',
+                user_ids={user.pk},
+                message='All notifications have been marked as read.',
+            )
         return Response({'status': 'All notifications marked as read'})
 
     @action(detail=False, methods=['post'])
@@ -2732,21 +2836,18 @@ class VerificationDocumentViewSet(viewsets.ModelViewSet):
         if not doc.file:
             return Response({'error': 'Document file not found on server.'}, status=status.HTTP_404_NOT_FOUND)
 
-        try:
-            import mimetypes
-            from django.http import FileResponse
-            file_path = doc.file.path
-            content_type, _ = mimetypes.guess_type(file_path)
-            content_type = content_type or 'application/octet-stream'
-            
-            response = FileResponse(open(file_path, 'rb'), content_type=content_type)
-            safe_display_name = doc.file_name or f"document_{doc.id}.{doc.file_extension or 'pdf'}"
-            response['Content-Disposition'] = f'inline; filename="{safe_display_name}"'
-            return response
-        except FileNotFoundError:
+        if not doc.file.storage.exists(doc.file.name):
             return Response({'error': 'Physical document file missing from storage.'}, status=status.HTTP_404_NOT_FOUND)
-        except Exception as e:
-            return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        import mimetypes
+        from django.http import FileResponse
+
+        doc.file.open('rb')
+        content_type, _ = mimetypes.guess_type(doc.file.name)
+        response = FileResponse(doc.file, content_type=content_type or 'application/octet-stream')
+        safe_display_name = doc.file_name or f"document_{doc.id}.{doc.file_extension or 'pdf'}"
+        response['Content-Disposition'] = f'inline; filename="{safe_display_name}"'
+        return response
 
     @action(detail=True, methods=['post'])
     def approve(self, request, pk=None):
@@ -2958,16 +3059,15 @@ def upload_listing_image(request):
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    fs = FileSystemStorage(location=settings.MEDIA_ROOT)
     filename = (
         f"listing_{user.id}_"
         f"{timezone.now().strftime('%Y%m%d%H%M%S%f')}"
         f"{extension}"
     )
-    saved_name = fs.save(filename, upload)
-    file_url = request.build_absolute_uri(
-        settings.MEDIA_URL + saved_name
-    )
+    saved_name = default_storage.save(filename, upload)
+    file_url = default_storage.url(saved_name)
+    if file_url.startswith('/'):
+        file_url = request.build_absolute_uri(file_url)
 
     return Response(
         {'url': file_url},
@@ -3363,13 +3463,16 @@ def vendor_analytics(request, vendor_id):
     service_performance = []
     for s in services:
         s_views = interactions.filter(venue=s, event_type='LISTING_VIEW').count()
-        s_requests = bookings.filter(venue=s).count()
+        service_bookings = bookings.filter(venue=s)
+        s_requests = service_bookings.count()
+        s_confirmed = service_bookings.filter(status__in=['APPROVED', 'COMPLETED']).count()
         service_performance.append({
             'id': s.id,
             'title': s.title,
             'category': s.category,
             'views': s_views,
             'requests': s_requests,
+            'confirmed_bookings': s_confirmed,
             'conversion_rate': round((s_requests / max(1, s_views) * 100), 1) if s_views > 0 else 0.0
         })
     service_performance.sort(key=lambda x: x['views'], reverse=True)

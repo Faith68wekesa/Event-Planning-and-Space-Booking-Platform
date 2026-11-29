@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type { Booking, Venue, BookingStatus, Vendor, VenueOwner, User, Message, ConversationThread, Review, NotificationItem } from '../types';
 import { ApiService } from '../services/api';
 import { NotificationBell } from './NotificationBell';
@@ -12,6 +12,7 @@ import {
   Trash2,
   User as UserIcon,
   LayoutDashboard,
+  BarChart3,
   CalendarCheck,
   Calendar,
   Star,
@@ -39,6 +40,8 @@ import toast from 'react-hot-toast';
 import { cleanImageUrl } from '../utils/imageUtils';
 import { CreateListingPage } from './CreateListingPage';
 import { ProviderAvailabilityDashboard } from './ProviderAvailabilityDashboard';
+import { ProviderAnalyticsSection } from './ProviderAnalyticsSection';
+import { realtimeClient } from '../services/realtime';
 
 const NYERI_COUNTY_LOCATION = 'Nyeri County, Kenya';
 
@@ -75,7 +78,7 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
   currentVenueOwner,
   onLogout,
 }) => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'listings' | 'spaces' | 'services' | 'availability' | 'bookings' | 'calendar' | 'reviews' | 'messages' | 'profile' | 'settings' | 'create_listing'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'listings' | 'spaces' | 'services' | 'availability' | 'analytics' | 'bookings' | 'reviews' | 'messages' | 'profile' | 'settings' | 'create_listing'>('overview');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [providerSearchQuery, setProviderSearchQuery] = useState('');
@@ -214,6 +217,8 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
   const [conversations, setConversations] = useState<ConversationThread[]>([]);
   const [selectedPartnerId, setSelectedPartnerId] = useState<number | null>(null);
   const [providerReviews, setProviderReviews] = useState<Review[]>([]);
+  const [reviewRefreshVersion, setReviewRefreshVersion] = useState(0);
+  const [analyticsRefreshVersion, setAnalyticsRefreshVersion] = useState(0);
   const [loadingReviews, setLoadingReviews] = useState<boolean>(false);
   const [selectedBookingChatId, setSelectedBookingChatId] = useState<string | number | null>(null);
   const [messageInput, setMessageInput] = useState('');
@@ -353,6 +358,86 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
     fetchData();
   }, [fetchData]);
 
+  const refreshBooking = useCallback(async (bookingId: number) => {
+    try {
+      const booking = await ApiService.getBookingById(bookingId);
+      setBookings((current) => [
+        booking,
+        ...current.filter((item) => item.id !== booking.id),
+      ]);
+    } catch (error) {
+      console.error(`Could not refresh booking ${bookingId}:`, error);
+    }
+  }, []);
+
+  const refreshListing = useCallback(async (listingId: number) => {
+    try {
+      const listing = await ApiService.getVenueById(listingId);
+      if (listing.listing_type === 'SERVICE') {
+        setServices((current) => [
+          listing,
+          ...current.filter((item) => item.id !== listing.id),
+        ]);
+        setSpaces((current) => current.filter((item) => item.id !== listing.id));
+      } else {
+        setSpaces((current) => [
+          listing,
+          ...current.filter((item) => item.id !== listing.id),
+        ]);
+        setServices((current) => current.filter((item) => item.id !== listing.id));
+      }
+    } catch (error) {
+      console.error(`Could not refresh listing ${listingId}:`, error);
+    }
+  }, []);
+
+  useEffect(() => realtimeClient.subscribe((event) => {
+    if (event.type === 'CONNECTION_RESTORED') {
+      void fetchData();
+      void fetchProviderConversations();
+      if (activeTab === 'messages' && selectedPartnerId) {
+        void fetchThreadMessages(selectedPartnerId);
+      }
+    } else if ((event.type === 'NEW_BOOKING' || event.type === 'BOOKING_STATUS_UPDATED') && event.booking_id) {
+      void refreshBooking(event.booking_id);
+      if (activeTab === 'analytics') {
+        setAnalyticsRefreshVersion((version) => version + 1);
+      }
+    } else if (
+      ['LISTING_CREATED', 'LISTING_UPDATED', 'LISTING_APPROVED', 'LISTING_REJECTED', 'LISTING_STATUS_UPDATED'].includes(event.type) &&
+      event.listing_id
+    ) {
+      void refreshListing(event.listing_id);
+    } else if (event.type === 'LISTING_REMOVED' && event.listing_id) {
+      setSpaces((current) => current.filter((item) => item.id !== event.listing_id));
+      setServices((current) => current.filter((item) => item.id !== event.listing_id));
+    } else if (event.type === 'BOOKING_REMOVED' && event.booking_id) {
+      setBookings((current) => current.filter((item) => item.id !== event.booking_id));
+      if (activeTab === 'analytics') {
+        setAnalyticsRefreshVersion((version) => version + 1);
+      }
+    } else if (
+      event.type === 'NEW_REVIEW' ||
+      event.type === 'REVIEW_UPDATED' ||
+      event.type === 'REVIEW_REMOVED'
+    ) {
+      setReviewRefreshVersion((version) => version + 1);
+    } else if (event.type === 'NEW_MESSAGE' && event.sender_id) {
+      void fetchProviderConversations();
+      if (activeTab === 'messages' && selectedPartnerId === event.sender_id) {
+        void fetchThreadMessages(selectedPartnerId);
+      }
+    }
+  }), [
+    activeTab,
+    fetchData,
+    fetchProviderConversations,
+    fetchThreadMessages,
+    refreshBooking,
+    refreshListing,
+    selectedPartnerId,
+  ]);
+
   useEffect(() => {
     if (activeTab !== 'messages' || !currentUser?.id) return;
 
@@ -367,17 +452,6 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
       fetchChatMessages(Number(activeId));
     }
 
-    const interval = setInterval(() => {
-      fetchProviderConversations();
-
-      if (currentPartner) {
-        fetchThreadMessages(currentPartner);
-      } else if (activeId) {
-        fetchChatMessages(Number(activeId));
-      }
-    }, 4000);
-
-    return () => clearInterval(interval);
   }, [
     activeTab,
     currentUser?.id,
@@ -413,7 +487,7 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
       };
       loadReviews();
     }
-  }, [activeTab, effectiveVendor?.id, spaces, services]);
+  }, [activeTab, effectiveVendor?.id, spaces, services, reviewRefreshVersion]);
 
   const handleProfilePictureUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0 && currentUser?.id) {
@@ -698,6 +772,10 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
     ...spaces.map(s => ({ ...s, listingType: 'VENUE' as const })),
     ...services.map(s => ({ ...s, listingType: 'SERVICE' as const }))
   ];
+  const providerAnalyticsListings = useMemo(
+    () => [...spaces, ...services],
+    [spaces, services],
+  );
 
   const filteredListings = allListings.filter(item => {
     const matchesType =
@@ -729,8 +807,8 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
     switch (activeTab) {
       case 'overview': return 'Vendor Overview';
       case 'listings': return 'My Listings';
+      case 'analytics': return 'Business Analytics';
       case 'bookings': return 'Booking Requests';
-      case 'calendar': return 'Event Calendar';
       case 'messages': return 'Client Messages';
       case 'reviews': return 'Client Reviews';
       case 'profile': return 'Vendor Profile';
@@ -743,8 +821,8 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
     switch (activeTab) {
       case 'overview': return 'Manage your venues and services, track bookings, and grow your business.';
       case 'listings': return 'Manage all your event venues and professional services in one place.';
+      case 'analytics': return 'See how your venues and services perform, and compare booking activity across listings.';
       case 'bookings': return 'Review incoming customer booking inquiries and confirm schedules.';
-      case 'calendar': return 'Track upcoming approved events and venue reservations.';
       case 'messages': return 'Communicate with clients regarding event bookings and custom packages.';
       case 'reviews': return 'See feedback and star ratings from clients who booked your spaces or services.';
       case 'profile': return 'Update your public vendor branding, logo, contact details, and location.';
@@ -849,6 +927,16 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
             </span>
           </button>
 
+          {/* Business Analytics */}
+          <button
+            className={`vendor-sidebar-item ${activeTab === 'analytics' ? 'active' : ''}`}
+            onClick={() => setActiveTab('analytics')}
+            aria-label="Business Analytics"
+            title="Business Analytics"
+          >
+            <BarChart3 size={18} /> Analytics
+          </button>
+
           {/* Availability */}
           <button
             className={`vendor-sidebar-item ${activeTab === 'availability' ? 'active' : ''}`}
@@ -872,16 +960,6 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
                 {pendingRequestsCount}
               </span>
             )}
-          </button>
-
-          {/* Calendar */}
-          <button
-            className={`vendor-sidebar-item ${activeTab === 'calendar' ? 'active' : ''}`}
-            onClick={() => setActiveTab('calendar')}
-            aria-label="Calendar"
-            title="Calendar"
-          >
-            <Calendar size={18} /> Calendar
           </button>
 
           {/* Messages */}
@@ -1093,6 +1171,15 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
         )}
 
         {/* TAB: AVAILABILITY & CAPACITY (MATCHING SPEC) */}
+        {activeTab === 'analytics' && (
+          <ProviderAnalyticsSection
+            vendor={effectiveVendor}
+            owner={effectiveVenueOwner}
+            listings={providerAnalyticsListings}
+            refreshVersion={analyticsRefreshVersion}
+          />
+        )}
+
         {activeTab === 'availability' && (
           <ProviderAvailabilityDashboard
             bookings={bookings}
@@ -1996,130 +2083,6 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
                   </div>
                   );
                 })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* 8. Tab: CALENDAR */}
-        {activeTab === 'calendar' && (
-          <div className="vendor-calendar-page">
-            <div className="vendor-calendar-page-header">
-              <div>
-                <h3 style={{ margin: '0 0 8px', fontSize: '1.4rem', fontWeight: 800, color: '#0f172a' }}>
-                  Scheduled Bookings
-                </h3>
-                <p style={{ color: '#64748b', fontSize: '0.92rem' }}>
-                  Confirmed events with complete client, schedule, and listing details.
-                </p>
-              </div>
-              <span className="vendor-calendar-count">
-                {bookings.filter(booking => booking.status === 'APPROVED').length} scheduled
-              </span>
-            </div>
-            {bookings.filter(booking => booking.status === 'APPROVED').length === 0 ? (
-              <div className="dashboard-card" style={{ padding: '48px 24px', textAlign: 'center', color: '#64748b' }}>
-                No events currently scheduled. When you approve booking requests, they will appear here.
-              </div>
-            ) : (
-              <div className="vendor-calendar-event-list">
-                {bookings
-                  .filter(booking => booking.status === 'APPROVED')
-                  .sort((a, b) => a.event_date.localeCompare(b.event_date))
-                  .map(booking => {
-                    const schedule = parseBookingSchedule(booking.notes);
-                    const startDate = new Date(`${String(booking.event_date).slice(0, 10)}T00:00:00`);
-                    const formattedStartDate = Number.isNaN(startDate.getTime())
-                      ? booking.event_date
-                      : startDate.toLocaleDateString(undefined, {
-                        weekday: 'long',
-                        year: 'numeric',
-                        month: 'long',
-                        day: 'numeric',
-                      });
-                    const formattedEndDate = booking.end_date
-                      ? new Date(`${String(booking.end_date).slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, {
-                        year: 'numeric',
-                        month: 'long',
-                        day: 'numeric',
-                      })
-                      : null;
-                    const listingImage = getBookingListingImage(booking);
-
-                    return (
-                      <article key={booking.id} className="vendor-calendar-event-card">
-                        <div className="vendor-calendar-event-top">
-                          <div className="vendor-calendar-event-title">
-                            <div className="vendor-calendar-event-image">
-                              {listingImage ? (
-                                <img src={listingImage} alt={getBookingListingTitle(booking)} />
-                              ) : (
-                                <ImageOff size={24} color="#94a3b8" />
-                              )}
-                            </div>
-                            <div style={{ minWidth: 0 }}>
-                              <div className="vendor-calendar-listing-title">{getBookingListingTitle(booking)}</div>
-                              <h4 className="vendor-calendar-event-name">{booking.event_title}</h4>
-                              <span className="vendor-calendar-event-type">{booking.event_type}</span>
-                            </div>
-                          </div>
-                          <div className="vendor-calendar-event-quote">
-                            <span className="status-badge approved">Confirmed</span>
-                            <strong>KES {Number(booking.total_price).toLocaleString()}</strong>
-                            <span>Total quote</span>
-                          </div>
-                        </div>
-
-                        <div className="vendor-calendar-event-details">
-                          <div className="vendor-calendar-event-detail">
-                            <span>Date</span>
-                            <strong>{formattedStartDate}</strong>
-                          </div>
-                          {formattedEndDate && (
-                            <div className="vendor-calendar-event-detail">
-                              <span>End date</span>
-                              <strong>{formattedEndDate}</strong>
-                            </div>
-                          )}
-                          <div className="vendor-calendar-event-detail">
-                            <span>Start time</span>
-                            <strong>{schedule.startTime || 'Not specified'}</strong>
-                          </div>
-                          <div className="vendor-calendar-event-detail">
-                            <span>End time</span>
-                            <strong>{schedule.endTime || 'Not specified'}</strong>
-                          </div>
-                          <div className="vendor-calendar-event-detail">
-                            <span>Client</span>
-                            <strong>{booking.customer_full_name || booking.customer_name || 'Customer'}</strong>
-                          </div>
-                          <div className="vendor-calendar-event-detail">
-                            <span>Email</span>
-                            <strong>{booking.customer_email || 'Not provided'}</strong>
-                          </div>
-                          <div className="vendor-calendar-event-detail">
-                            <span>Phone</span>
-                            <strong>{booking.customer_phone || 'Not provided'}</strong>
-                          </div>
-                          <div className="vendor-calendar-event-detail">
-                            <span>Guests</span>
-                            <strong>{booking.guest_count}</strong>
-                          </div>
-                          <div className="vendor-calendar-event-detail">
-                            <span>Location</span>
-                            <strong>{booking.venue_details?.location || booking.venue_details?.address || booking.vendor_details?.location || 'Not specified'}</strong>
-                          </div>
-                        </div>
-
-                        {schedule.customerNotes && (
-                          <div className="vendor-calendar-event-notes">
-                            <strong>Customer notes</strong>
-                            <p>{schedule.customerNotes}</p>
-                          </div>
-                        )}
-                      </article>
-                    );
-                  })}
               </div>
             )}
           </div>

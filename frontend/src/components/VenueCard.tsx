@@ -1,16 +1,42 @@
 import React from 'react';
 import type { Venue } from '../types';
+import type { ListingDateAvailability } from '../services/api';
 import { ShieldCheck, MapPin, Users, Star, ArrowRight, CheckCircle2, ImageOff } from 'lucide-react';
 import { cleanImageUrl } from '../utils/imageUtils';
 
 interface VenueCardProps {
   venue: Venue;
+  availabilityDate: string;
+  dateAvailability?: ListingDateAvailability;
+  availabilityLoading: boolean;
   onSelect: (venue: Venue) => void;
   onBook: (venue: Venue) => void;
 }
 
-export const VenueCard: React.FC<VenueCardProps> = ({ venue, onSelect, onBook }) => {
+export const VenueCard: React.FC<VenueCardProps> = ({
+  venue,
+  availabilityDate,
+  dateAvailability,
+  availabilityLoading,
+  onSelect,
+  onBook,
+}) => {
   const isService = venue.listing_type === 'SERVICE';
+  const dateStatus = availabilityDate ? dateAvailability?.status : undefined;
+  const dateUnavailable = ['FULL', 'UNAVAILABLE', 'CAPACITY_NEEDED'].includes(dateStatus || '');
+  const capacityLabel = !availabilityDate
+    ? Number(venue.capacity) > 0 ? `Max ${venue.capacity} guests` : 'Guest limit not set'
+    : availabilityLoading
+      ? 'Checking selected date...'
+      : dateAvailability?.status === 'AVAILABLE'
+        ? `${dateAvailability.remaining_capacity} guests remaining on ${availabilityDate}`
+        : dateAvailability?.status === 'FULL'
+          ? 'Fully booked on selected date'
+          : dateAvailability?.status === 'UNAVAILABLE'
+            ? 'Unavailable on selected date'
+            : dateAvailability?.status === 'CAPACITY_NEEDED'
+              ? 'Capacity not set'
+              : 'Date availability unavailable';
 
   return (
     <div style={{
@@ -102,8 +128,18 @@ export const VenueCard: React.FC<VenueCardProps> = ({ venue, onSelect, onBook })
             <MapPin size={14} color="#0d8a73" />
             {isService ? `Location: ${venue.location}` : venue.location}
           </span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: '4px', background: '#ecfdf5', color: '#059669', padding: '2px 8px', borderRadius: '6px', fontWeight: 700, fontSize: '0.78rem' }}>
-            <Users size={13} color="#059669" /> {Number(venue.capacity) > 0 ? `Max ${venue.capacity} guests` : 'Guest limit not set'}
+          <span style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '4px',
+            background: dateUnavailable ? '#fef2f2' : '#ecfdf5',
+            color: dateUnavailable ? '#b91c1c' : '#059669',
+            padding: '2px 8px',
+            borderRadius: '6px',
+            fontWeight: 700,
+            fontSize: '0.78rem'
+          }}>
+            <Users size={13} color={dateUnavailable ? '#b91c1c' : '#059669'} /> {capacityLabel}
           </span>
         </div>
 
@@ -160,7 +196,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({ venue, onSelect, onBook })
               Details
             </button>
 
-            {venue.approval_status === 'APPROVED' && venue.is_available && Number(venue.capacity) > 0 ? (
+            {venue.approval_status === 'APPROVED' && venue.is_available && Number(venue.capacity) > 0 && !dateUnavailable ? (
               <button
                 className="btn-primary"
                 onClick={() => onBook(venue)}
@@ -182,14 +218,22 @@ export const VenueCard: React.FC<VenueCardProps> = ({ venue, onSelect, onBook })
                   cursor: 'not-allowed'
                 }}
                 title={
-                  venue.approval_status !== 'APPROVED'
+                  dateStatus === 'FULL'
+                    ? 'Fully booked on the selected date'
+                    : dateStatus === 'UNAVAILABLE'
+                      ? 'Unavailable on the selected date'
+                      : venue.approval_status !== 'APPROVED'
                     ? 'Pending Admin Approval'
                     : !venue.is_available
                       ? 'Currently Unavailable'
                       : 'Provider must set a guest limit before this listing can be booked'
                 }
               >
-                {venue.approval_status !== 'APPROVED'
+                {dateStatus === 'FULL'
+                  ? 'Fully Booked'
+                  : dateStatus === 'UNAVAILABLE'
+                    ? 'Unavailable'
+                    : venue.approval_status !== 'APPROVED'
                   ? 'Pending Approval'
                   : !venue.is_available
                     ? 'Unavailable'

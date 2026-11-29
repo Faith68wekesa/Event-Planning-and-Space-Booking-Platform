@@ -1,8 +1,13 @@
 Django>=5.0
+channels[daphne]>=4.1,<5
+channels-redis>=4.2,<5
+dj-database-url>=2.2,<3
 djangorestframework
 django-cors-headers
+django-storages[s3]>=1.14,<2
 requests
 python-dotenv
-psycopg[binary]>=3.1
+psycopg>=3.1
+whitenoise>=6.8,<7
 numpy
 scikit-learn

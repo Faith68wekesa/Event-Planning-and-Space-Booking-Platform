@@ -1,5 +1,6 @@
 import os
 import datetime
+from unittest.mock import patch
 from django.test import TestCase
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -147,6 +148,26 @@ class VerificationDocumentAndGatingTests(TestCase):
 
         dl_res = self.client.get(f'/api/documents/{doc1.id}/download/')
         self.assertEqual(dl_res.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_admin_can_download_document_without_local_storage_path(self):
+        document = VerificationDocument.objects.create(
+            user=self.owner_user,
+            venue_owner=self.venue_owner,
+            document_type='BUSINESS_REGISTRATION',
+            file=self.dummy_pdf,
+            file_name='business_permit.pdf',
+            file_extension='pdf',
+        )
+        self.client.force_authenticate(user=self.admin_user)
+
+        with patch.object(document.file.storage, 'path', side_effect=NotImplementedError):
+            response = self.client.get(f'/api/documents/{document.id}/download/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            b''.join(response.streaming_content),
+            b'%PDF-1.4 dummy pdf document content bytes',
+        )
 
     def test_oversized_or_dangerous_files_are_rejected(self):
         """Disallow dangerous scripts (.exe, .bat) or files > 10MB."""
