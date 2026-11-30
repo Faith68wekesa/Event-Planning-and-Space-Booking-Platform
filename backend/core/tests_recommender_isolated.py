@@ -113,6 +113,15 @@ class IsolatedRecommenderPersistenceTests(TestCase):
         )
         self.assertGreater(response.json()['results'][0]['match_score'], 0)
 
+    def test_deleting_venue_removes_it_from_cached_recommendations(self):
+        recommendations = get_venue_recommendations(customer=self.customer)
+        self.assertIn(self.venue1.id, [item['venue'].id for item in recommendations])
+
+        self.venue1.delete()
+
+        recommendations = get_venue_recommendations(customer=self.customer)
+        self.assertNotIn(self.venue1.id, [item['venue'].id for item in recommendations])
+
     def test_service_recommendations_return_match_scores_and_exclude_out_of_county(self):
         nyeri_service = Venue.objects.create(
             vendor=self.vendor1,

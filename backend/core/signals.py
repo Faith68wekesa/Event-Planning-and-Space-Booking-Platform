@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models.signals import post_delete, post_save, pre_delete, pre_save
 from django.dispatch import receiver
 
@@ -179,6 +180,11 @@ def publish_listing_event(sender, instance, created, **kwargs):
 
 @receiver(post_delete, sender=Venue)
 def publish_listing_removal(sender, instance, **kwargs):
+    from .ml.recommender import invalidate_recommendation_cache
+
+    invalidate_recommendation_cache()
+    transaction.on_commit(invalidate_recommendation_cache, robust=True)
+
     owner_ids = set()
     if instance.owner and instance.owner.user_id:
         owner_ids.add(instance.owner.user_id)

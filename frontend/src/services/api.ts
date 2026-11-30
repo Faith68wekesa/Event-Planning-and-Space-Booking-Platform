@@ -779,7 +779,7 @@ export const ApiService = {
         method: 'DELETE',
         headers: getAuthHeaders(),
       });
-      return res.ok || res.status === 204 || res.status === 404;
+      return res.ok || res.status === 204;
     } catch (e) {
       console.error("Failed to delete venue", e);
       return false;

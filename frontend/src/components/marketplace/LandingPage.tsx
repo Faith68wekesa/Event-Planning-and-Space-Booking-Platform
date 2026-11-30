@@ -54,44 +54,52 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   useEffect(() => {
     let isMounted = true;
-    setLoading(true);
+    let requestId = 0;
 
-    ApiService.getVenues()
-      .then((allListings) => {
-        if (!isMounted) return;
+    const loadListings = () => {
+      const currentRequestId = ++requestId;
 
-        // Physical venues
-        const rawSpaces = allListings.filter(
-          (item) => item.listing_type === 'VENUE' && Number(item.capacity) > 0
-        );
+      ApiService.getVenues()
+        .then((allListings) => {
+          if (!isMounted || currentRequestId !== requestId) return;
 
-        const seenSpaceTitles = new Set<string>();
-        const uniqueSpaces = rawSpaces.filter((space) => {
-          const key = space.title.toLowerCase().trim();
+          // Physical venues
+          const rawSpaces = allListings.filter(
+            (item) => item.listing_type === 'VENUE' && Number(item.capacity) > 0
+          );
 
-          if (seenSpaceTitles.has(key)) return false;
+          const seenSpaceTitles = new Set<string>();
+          const uniqueSpaces = rawSpaces.filter((space) => {
+            const key = space.title.toLowerCase().trim();
 
-          seenSpaceTitles.add(key);
-          return true;
+            if (seenSpaceTitles.has(key)) return false;
+
+            seenSpaceTitles.add(key);
+            return true;
+          });
+
+          // Actual service listings created through Create Listings
+          const actualServices = allListings.filter(
+            (item) => item.listing_type === 'SERVICE'
+          );
+
+          setSpaces(uniqueSpaces.slice(0, 6));
+          setServices(actualServices.slice(0, 6));
+        })
+        .catch((err) => {
+          console.error("Failed to load listings for landing page:", err);
+        })
+        .finally(() => {
+          if (isMounted && currentRequestId === requestId) setLoading(false);
         });
+    };
 
-        // Actual service listings created through Create Listings
-        const actualServices = allListings.filter(
-          (item) => item.listing_type === 'SERVICE'
-        );
-
-        setSpaces(uniqueSpaces.slice(0, 6));
-        setServices(actualServices.slice(0, 6));
-      })
-      .catch((err) => {
-        console.error("Failed to load listings for landing page:", err);
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
+    loadListings();
+    window.addEventListener('focus', loadListings);
 
     return () => {
       isMounted = false;
+      window.removeEventListener('focus', loadListings);
     };
   }, []);
 
