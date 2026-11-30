@@ -100,7 +100,7 @@ class MpesaSimulationTests(TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertFalse(Payment.objects.filter(booking=self.booking).exists())
 
-    @override_settings(DEBUG=False)
+    @override_settings(DEBUG=False, MPESA_SIMULATION_ALLOWED_EMAILS=set())
     def test_simulation_is_disabled_when_debug_is_off(self):
         response = self.client.post(
             self.url,
@@ -110,6 +110,22 @@ class MpesaSimulationTests(TestCase):
 
         self.assertEqual(response.status_code, 404)
         self.assertFalse(Payment.objects.filter(booking=self.booking).exists())
+
+    @override_settings(
+        DEBUG=False,
+        MPESA_SIMULATION_ALLOWED_EMAILS={'simulation@example.test'},
+    )
+    def test_allowlisted_test_account_can_simulate_when_debug_is_off(self):
+        response = self.client.post(
+            self.url,
+            {'bookingId': self.booking.id},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        payment = Payment.objects.get(booking=self.booking)
+        self.assertEqual(payment.status, 'SUCCESS')
+        self.assertTrue(payment.is_simulated)
 
     def test_simulation_does_not_duplicate_a_successful_payment(self):
         Payment.objects.create(

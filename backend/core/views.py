@@ -3876,7 +3876,12 @@ def vendor_recommendations(request):
 @permission_classes([IsAuthenticated])
 @transaction.atomic
 def mpesa_simulate_payment(request):
-    if not settings.DEBUG or not settings.MPESA_SIMULATION_ENABLED:
+    user_email = (getattr(request.user, 'email', '') or '').strip().casefold()
+    is_allowed_test_account = (
+        settings.DEBUG
+        or user_email in settings.MPESA_SIMULATION_ALLOWED_EMAILS
+    )
+    if not settings.MPESA_SIMULATION_ENABLED or not is_allowed_test_account:
         return Response(
             {'success': False, 'message': 'Payment simulation is disabled.'},
             status=status.HTTP_404_NOT_FOUND,

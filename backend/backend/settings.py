@@ -311,9 +311,12 @@ MPESA_CONSUMER_SECRET = os.getenv('MPESA_CONSUMER_SECRET', '')
 MPESA_SHORTCODE = os.getenv('MPESA_SHORTCODE', '174379')
 MPESA_PASSKEY = os.getenv('MPESA_PASSKEY', '')
 MPESA_CALLBACK_URL = os.getenv('MPESA_CALLBACK_URL', '')
-MPESA_SIMULATION_ENABLED = (
-    DEBUG and os.getenv('MPESA_SIMULATION_ENABLED', 'False').lower() == 'true'
-)
+MPESA_SIMULATION_ENABLED = os.getenv('MPESA_SIMULATION_ENABLED', 'False').lower() == 'true'
+MPESA_SIMULATION_ALLOWED_EMAILS = {
+    email.strip().casefold()
+    for email in os.getenv('MPESA_SIMULATION_ALLOWED_EMAILS', '').split(',')
+    if email.strip()
+}
 
 # ================= Platform commission =================
 PLATFORM_COMMISSION_RATE = Decimal(os.getenv('PLATFORM_COMMISSION_RATE', '0.10'))
