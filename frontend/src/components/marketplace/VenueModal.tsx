@@ -3,6 +3,7 @@ import type { Venue, Review } from '../../types';
 import { X, ShieldCheck, MapPin, Users, Star, CheckCircle2, ArrowRight, MessageCircle, Sparkles, UserCheck, Calendar, AlertCircle, ImageOff, ChevronLeft, ChevronRight, Images } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cleanImageUrl } from '../../utils/imageUtils';
+import { parseServiceDescription, splitServiceList } from '../../utils/serviceDescription';
 import { ApiService } from '../../services/api';
 import type { ListingDateAvailability } from '../../services/api';
 
@@ -18,68 +19,6 @@ interface VenueModalProps {
 }
 
 const LEGACY_SERVICE_CATEGORIES = new Set(['PHOTOGRAPHY', 'CATERING', 'DECORATION', 'ENTERTAINMENT', 'PLANNING', 'SOUND']);
-
-type ServiceDescriptionField = 'inclusions' | 'eventTypes' | 'equipment' | 'pricing' | 'duration' | 'maxGuests' | 'availability';
-
-interface ParsedServiceDescription {
-  about: string;
-  inclusions: string;
-  eventTypes: string;
-  equipment: string;
-  pricing: string;
-  duration: string;
-  maxGuests: string;
-  availability: string;
-}
-
-const SERVICE_DESCRIPTION_MARKERS: { key: ServiceDescriptionField; pattern: RegExp }[] = [
-  { key: 'inclusions', pattern: /What['’]s Included(?:\s*\/\s*Package Details)?\s*:/i },
-  { key: 'eventTypes', pattern: /(?:Supported Event Types|Event Types Supported)\s*:/i },
-  { key: 'equipment', pattern: /Special Equipment\s*(?:&|and)\s*Capabilities\s*:/i },
-  { key: 'pricing', pattern: /Pricing Basis\s*:/i },
-  { key: 'duration', pattern: /Duration\s*:/i },
-  { key: 'maxGuests', pattern: /Max(?:imum)? Guests Supported\s*:/i },
-  { key: 'availability', pattern: /Availability\s*:/i },
-];
-
-const parseServiceDescription = (description: string): ParsedServiceDescription => {
-  const parsed: ParsedServiceDescription = {
-    about: '',
-    inclusions: '',
-    eventTypes: '',
-    equipment: '',
-    pricing: '',
-    duration: '',
-    maxGuests: '',
-    availability: '',
-  };
-  const markers = SERVICE_DESCRIPTION_MARKERS.flatMap(({ key, pattern }) => {
-    const match = pattern.exec(description);
-    return match
-      ? [{ key, start: match.index, valueStart: match.index + match[0].length }]
-      : [];
-  }).sort((left, right) => left.start - right.start);
-
-  parsed.about = description
-    .slice(0, markers[0]?.start ?? description.length)
-    .trim()
-    .replace(/[\s,:;]+$/, '');
-
-  markers.forEach((marker, index) => {
-    const nextMarker = markers[index + 1];
-    parsed[marker.key] = description
-      .slice(marker.valueStart, nextMarker?.start ?? description.length)
-      .trim()
-      .replace(/^[\s,:;]+|[\s,;]+$/g, '');
-  });
-
-  return parsed;
-};
-
-const splitServiceList = (value: string): string[] => value
-  .split(/\r?\n|[,;]/)
-  .map(item => item.replace(/^[\s•-]+/, '').trim())
-  .filter(Boolean);
 
 const isServiceListing = (venue: Venue): boolean => {
   if (venue.listing_type) return venue.listing_type === 'SERVICE';

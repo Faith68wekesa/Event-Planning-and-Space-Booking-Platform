@@ -6,7 +6,7 @@ import {
   Users, Star, Trash2, Edit3, RefreshCw,
   Search, CheckCircle2, ArrowUpRight, DollarSign,
   UserX, Shield, AlertCircle, ShieldAlert, Lock, ArrowLeft, FileText, AlertTriangle, Menu,
-  Download, BarChart3, ImageOff, ChevronDown, LogOut, User as UserIcon
+  Download, BarChart3, ImageOff, Images, ChevronLeft, ChevronRight, ChevronDown, LogOut, User as UserIcon
 } from 'lucide-react';
 import { ApiService } from '../../services/api';
 import { toast } from 'react-hot-toast';
@@ -17,6 +17,7 @@ import { showListingDeletedToast } from '../shared/ListingDeletedToast';
 import { TrendLineChart, HorizontalBarChart, StatusDistributionChart, ConversionFunnelChart, PeakDaysBarChart } from '../shared/AnalyticsCharts';
 import './admin-sidebar.css';
 import { cleanImageUrl } from '../../utils/imageUtils';
+import { parseServiceDescription, splitServiceList } from '../../utils/serviceDescription';
 import { realtimeClient, type RealtimeEvent } from '../../services/realtime';
 
 interface AdminDashboardProps {
@@ -159,8 +160,52 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [venueCategoryFilter, setVenueCategoryFilter] = useState<string>('ALL');
   const [venueApprovalFilter, setVenueApprovalFilter] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
   const [inspectVenueModal, setInspectVenueModal] = useState<Venue | null>(null);
+  const [inspectPortfolioIndex, setInspectPortfolioIndex] = useState<number | null>(null);
   const [rejectVenueModal, setRejectVenueModal] = useState<Venue | null>(null);
   const [venueRejectReason, setVenueRejectReason] = useState<string>('');
+  const inspectPortfolioImages = (inspectVenueModal?.portfolio || [])
+    .map(image => ({ ...image, safeUrl: cleanImageUrl(image.image_url) }))
+    .filter(image => Boolean(image.safeUrl));
+  const inspectedListingIsService = inspectVenueModal ? isServiceListing(inspectVenueModal) : false;
+  const inspectServiceDetails = inspectedListingIsService && inspectVenueModal
+    ? parseServiceDescription(inspectVenueModal.description || '')
+    : null;
+  const inspectServiceInclusions = inspectServiceDetails
+    ? splitServiceList(inspectServiceDetails.inclusions)
+    : [];
+  const inspectServiceEquipment = inspectServiceDetails
+    ? splitServiceList(inspectServiceDetails.equipment)
+    : [];
+  const inspectServiceMaxGuests = inspectServiceDetails?.maxGuests || (
+    Number(inspectVenueModal?.capacity) > 0 ? `${inspectVenueModal?.capacity} Guests` : 'Not specified'
+  );
+  const inspectServiceFacts = inspectServiceDetails ? [
+    { label: 'Event Types', value: inspectServiceDetails.eventTypes || 'Not specified' },
+    { label: 'Duration', value: inspectServiceDetails.duration || 'Not specified' },
+    {
+      label: 'Max Guests',
+      value: /guest/i.test(inspectServiceMaxGuests) || inspectServiceMaxGuests === 'Not specified'
+        ? inspectServiceMaxGuests
+        : `${inspectServiceMaxGuests} Guests`,
+    },
+    { label: 'Availability', value: inspectServiceDetails.availability || 'Not specified' },
+    { label: 'Pricing', value: inspectServiceDetails.pricing || 'Not specified' },
+  ] : [];
+
+  useEffect(() => {
+    if (inspectPortfolioIndex === null || inspectPortfolioImages.length === 0) return;
+    const handleGalleryKeys = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setInspectPortfolioIndex(null);
+      if (event.key === 'ArrowRight') {
+        setInspectPortfolioIndex(index => index === null ? null : (index + 1) % inspectPortfolioImages.length);
+      }
+      if (event.key === 'ArrowLeft') {
+        setInspectPortfolioIndex(index => index === null ? null : (index + inspectPortfolioImages.length - 1) % inspectPortfolioImages.length);
+      }
+    };
+    window.addEventListener('keydown', handleGalleryKeys);
+    return () => window.removeEventListener('keydown', handleGalleryKeys);
+  }, [inspectPortfolioIndex, inspectPortfolioImages.length]);
 
   const [reviewSearch, setReviewSearch] = useState('');
   const [reviewRatingFilter, setReviewRatingFilter] = useState<string>('ALL');
@@ -1915,7 +1960,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <td style={{ padding: '14px 16px', textAlign: 'right' }}>
                               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
                                 <button
-                                  onClick={() => setInspectVenueModal(v)}
+                                  onClick={() => {
+                                    setInspectPortfolioIndex(null);
+                                    setInspectVenueModal(v);
+                                  }}
                                   style={{
                                     padding: '6px 10px',
                                     borderRadius: '6px',
@@ -3426,6 +3474,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           )}
           {/* MODAL 5: Inspect Venue Listing Modal */}
           {inspectVenueModal && (
+            <>
             <div style={{
               position: 'fixed',
               inset: 0,
@@ -3440,7 +3489,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div style={{
                 background: '#fff',
                 borderRadius: '16px',
-                maxWidth: '580px',
+                maxWidth: '760px',
                 width: '100%',
                 maxHeight: '90vh',
                 overflowY: 'auto',
@@ -3457,9 +3506,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       {inspectVenueModal.title}
                     </h3>
                   </div>
-                  <button onClick={() => setInspectVenueModal(null)} style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', padding: '4px' }}>
-                    <X size={20} />
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                    <div style={{ textAlign: 'right' }}>
+                      <span style={{ display: 'block', fontSize: '0.7rem', color: '#64748b' }}>
+                        {inspectedListingIsService ? 'Service Rate' : 'Daily Rental Rate'}
+                      </span>
+                      <strong style={{ color: '#0d8a73', fontSize: '1rem' }}>
+                        KES {Number(inspectVenueModal.price_per_day).toLocaleString()}
+                      </strong>
+                    </div>
+                    <button onClick={() => { setInspectPortfolioIndex(null); setInspectVenueModal(null); }} style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', padding: '4px' }}>
+                      <X size={20} />
+                    </button>
+                  </div>
                 </div>
 
                 <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '0.9rem' }}>
@@ -3502,42 +3561,139 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </div>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                    <div>
-                      <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block' }}>Category</span>
-                      <strong style={{ color: '#1e293b' }}>{inspectVenueModal.category_display || inspectVenueModal.category}</strong>
-                    </div>
-                    <div>
-                      <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block' }}>Location</span>
-                      <strong style={{ color: '#1e293b' }}>{inspectVenueModal.location}</strong>
-                    </div>
-                  </div>
+                  <section aria-label="Listing portfolio">
+                    <h4 style={{ margin: '0 0 10px', display: 'flex', alignItems: 'center', gap: '8px', color: '#1e293b', fontSize: '0.95rem' }}>
+                      <Images size={18} color="#0d8a73" /> Portfolio
+                    </h4>
+                    {inspectPortfolioImages.length === 0 ? (
+                      <div style={{ padding: '16px', textAlign: 'center', color: '#64748b', background: '#f8fafc', border: '1px dashed #cbd5e1', borderRadius: '10px', fontSize: '0.85rem' }}>
+                        No portfolio images are available for this listing.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(115px, 1fr))', gap: '10px' }}>
+                        {inspectPortfolioImages.map((image, index) => (
+                          <button
+                            key={image.id}
+                            type="button"
+                            onClick={() => setInspectPortfolioIndex(index)}
+                            aria-label={`View portfolio image ${index + 1}${image.caption ? `: ${image.caption}` : ''}`}
+                            style={{ height: '100px', position: 'relative', padding: 0, overflow: 'hidden', border: '1px solid #e2e8f0', borderRadius: '9px', background: '#f1f5f9', cursor: 'zoom-in' }}
+                          >
+                            <img
+                              src={image.safeUrl}
+                              alt={image.caption || `${inspectVenueModal.title} portfolio image ${index + 1}`}
+                              onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }}
+                              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                            />
+                            {image.caption && (
+                              <span style={{ position: 'absolute', inset: 'auto 0 0', padding: '16px 7px 6px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left', color: '#fff', fontSize: '0.7rem', fontWeight: 600, background: 'linear-gradient(transparent, rgba(15,23,42,.78))' }}>
+                                {image.caption}
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </section>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                    <div>
-                      <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block' }}>Daily Rental Rate</span>
-                      <strong style={{ color: '#0d8a73', fontSize: '1.05rem' }}>KES {Number(inspectVenueModal.price_per_day).toLocaleString()}</strong>
-                    </div>
-                    <div>
-                      <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block' }}>Guest Capacity</span>
-                      <strong style={{ color: '#1e293b' }}>{inspectVenueModal.capacity} Attendees</strong>
-                    </div>
-                  </div>
+                  {inspectedListingIsService && inspectServiceDetails ? (
+                    <>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '9px' }}>
+                        {[
+                          { label: 'Category', value: inspectVenueModal.category_display || inspectVenueModal.category },
+                          { label: 'Location', value: inspectVenueModal.location },
+                        ].map((fact) => (
+                          <div key={fact.label} style={{ minWidth: 0, padding: '10px', borderRadius: '9px', border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+                            <span style={{ display: 'block', marginBottom: '5px', color: '#64748b', fontSize: '0.67rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                              {fact.label}
+                            </span>
+                            <strong style={{ color: '#1e293b', fontSize: '0.82rem', lineHeight: 1.4, overflowWrap: 'anywhere' }}>
+                              {fact.value}
+                            </strong>
+                          </div>
+                        ))}
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(96px, 1fr))', gap: '9px' }}>
+                        {inspectServiceFacts.map((fact) => (
+                          <div key={fact.label} style={{ minWidth: 0, padding: '10px', borderRadius: '9px', border: '1px solid #dbe7e5', background: '#f8fcfb' }}>
+                            <span style={{ display: 'block', marginBottom: '5px', color: '#64748b', fontSize: '0.67rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                              {fact.label}
+                            </span>
+                            <strong style={{ color: '#1e293b', fontSize: '0.82rem', lineHeight: 1.4, overflowWrap: 'anywhere' }}>
+                              {fact.value}
+                            </strong>
+                          </div>
+                        ))}
+                      </div>
 
-                  {inspectVenueModal.cancellation_policy && (
-                    <div>
-                      <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block' }}>Cancellation Policy</span>
-                      <strong style={{ color: '#334155' }}>{inspectVenueModal.cancellation_policy}</strong>
-                    </div>
-                  )}
+                      {inspectVenueModal.cancellation_policy && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#475569', fontSize: '0.83rem' }}>
+                          <strong>Cancellation policy:</strong> {inspectVenueModal.cancellation_policy}
+                        </div>
+                      )}
 
-                  {inspectVenueModal.description && (
-                    <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                      <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginBottom: '4px' }}>Listing Description</span>
-                      <p style={{ margin: 0, color: '#334155', lineHeight: 1.5, fontSize: '0.85rem' }}>
-                        {inspectVenueModal.description}
-                      </p>
-                    </div>
+                      {inspectServiceDetails.about && (
+                        <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '9px', border: '1px solid #e2e8f0' }}>
+                          <h4 style={{ margin: '0 0 5px', color: '#1e293b', fontSize: '0.88rem' }}>About this Service</h4>
+                          <p style={{ margin: 0, color: '#334155', lineHeight: 1.5, fontSize: '0.84rem' }}>{inspectServiceDetails.about}</p>
+                        </div>
+                      )}
+
+                      {inspectServiceInclusions.length > 0 && (
+                        <div style={{ background: '#fff', padding: '12px 14px', borderRadius: '9px', border: '1px solid #e2e8f0' }}>
+                          <h4 style={{ margin: '0 0 8px', color: '#1e293b', fontSize: '0.88rem' }}>What’s Included</h4>
+                          <ul style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '8px 14px', listStyle: 'none', padding: 0, margin: 0 }}>
+                            {inspectServiceInclusions.map((item, index) => (
+                              <li key={`${item}-${index}`} style={{ display: 'flex', alignItems: 'flex-start', gap: '7px', color: '#334155', fontSize: '0.82rem', lineHeight: 1.4 }}>
+                                <CheckCircle2 size={15} color="#0d8a73" style={{ flex: '0 0 auto', marginTop: '1px' }} /> {item}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {inspectServiceEquipment.length > 0 && (
+                        <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '9px', border: '1px solid #e2e8f0' }}>
+                          <h4 style={{ margin: '0 0 8px', color: '#1e293b', fontSize: '0.88rem' }}>Equipment &amp; Capabilities</h4>
+                          <ul style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '8px 14px', listStyle: 'none', padding: 0, margin: 0 }}>
+                            {inspectServiceEquipment.map((item, index) => (
+                              <li key={`${item}-${index}`} style={{ display: 'flex', alignItems: 'flex-start', gap: '7px', color: '#334155', fontSize: '0.82rem', lineHeight: 1.4 }}>
+                                <CheckCircle2 size={15} color="#0d8a73" style={{ flex: '0 0 auto', marginTop: '1px' }} /> {item}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(112px, 1fr))', gap: '10px' }}>
+                        {[
+                          { label: 'Category', value: inspectVenueModal.category_display || inspectVenueModal.category },
+                          { label: 'Location', value: inspectVenueModal.location },
+                          { label: 'Guest Capacity', value: `${inspectVenueModal.capacity} Attendees` },
+                          { label: 'Availability', value: inspectVenueModal.is_available ? 'Available' : 'Unavailable' },
+                          { label: 'Cancellation Policy', value: inspectVenueModal.cancellation_policy || 'Not specified' },
+                        ].map((fact) => (
+                          <div key={fact.label} style={{ minWidth: 0, padding: '10px', borderRadius: '9px', border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+                            <span style={{ display: 'block', marginBottom: '5px', color: '#64748b', fontSize: '0.67rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                              {fact.label}
+                            </span>
+                            <strong style={{ color: '#1e293b', fontSize: '0.82rem', lineHeight: 1.4, overflowWrap: 'anywhere' }}>
+                              {fact.value}
+                            </strong>
+                          </div>
+                        ))}
+                      </div>
+                      {inspectVenueModal.description && (
+                        <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '9px', border: '1px solid #e2e8f0' }}>
+                          <h4 style={{ margin: '0 0 5px', color: '#1e293b', fontSize: '0.88rem' }}>Listing Description</h4>
+                          <p style={{ margin: 0, color: '#334155', lineHeight: 1.5, fontSize: '0.84rem' }}>
+                            {inspectVenueModal.description}
+                          </p>
+                        </div>
+                      )}
+                    </>
                   )}
 
                   {inspectVenueModal.rejection_reason && (
@@ -3552,7 +3708,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                 <div style={{ padding: '16px 24px', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: '10px', background: '#f8fafc', borderBottomLeftRadius: '16px', borderBottomRightRadius: '16px' }}>
                   <button
-                    onClick={() => setInspectVenueModal(null)}
+                    onClick={() => { setInspectPortfolioIndex(null); setInspectVenueModal(null); }}
                     style={{ padding: '8px 16px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', color: '#475569', fontWeight: 600, cursor: 'pointer' }}
                   >
                     Close
@@ -3564,6 +3720,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         if (res.success) {
                           setVenues(prev => prev.map(item => item.id === inspectVenueModal.id ? { ...item, approval_status: 'APPROVED', is_verified: true, rejection_reason: undefined } : item));
                           toast.success(`Venue '${inspectVenueModal.title}' approved!`);
+                          setInspectPortfolioIndex(null);
                           setInspectVenueModal(null);
                           onDataChange?.();
                         } else {
@@ -3589,6 +3746,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       onClick={() => {
                         const target = inspectVenueModal;
+                        setInspectPortfolioIndex(null);
                         setInspectVenueModal(null);
                         setRejectVenueModal(target);
                         setVenueRejectReason('');
@@ -3601,6 +3759,64 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
             </div>
+            {inspectPortfolioIndex !== null && inspectPortfolioImages[inspectPortfolioIndex] && (
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Portfolio image preview"
+                onClick={() => setInspectPortfolioIndex(null)}
+                style={{ position: 'fixed', inset: 0, zIndex: 1300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px', background: 'rgba(2, 6, 23, 0.92)' }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setInspectPortfolioIndex(null)}
+                  aria-label="Close portfolio preview"
+                  style={{ position: 'absolute', top: '18px', right: '22px', width: '42px', height: '42px', border: 0, borderRadius: '50%', display: 'grid', placeItems: 'center', color: '#fff', background: 'rgba(255,255,255,.14)', cursor: 'pointer' }}
+                >
+                  <X size={22} />
+                </button>
+                {inspectPortfolioImages.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setInspectPortfolioIndex(index => index === null ? null : (index + inspectPortfolioImages.length - 1) % inspectPortfolioImages.length);
+                    }}
+                    aria-label="Previous portfolio image"
+                    style={{ position: 'absolute', left: '18px', width: '44px', height: '44px', border: 0, borderRadius: '50%', display: 'grid', placeItems: 'center', color: '#fff', background: 'rgba(255,255,255,.14)', cursor: 'pointer' }}
+                  >
+                    <ChevronLeft size={24} />
+                  </button>
+                )}
+                <figure onClick={(event) => event.stopPropagation()} style={{ maxWidth: 'min(1000px, 88vw)', maxHeight: '90vh', margin: 0, textAlign: 'center' }}>
+                  <img
+                    src={inspectPortfolioImages[inspectPortfolioIndex].safeUrl}
+                    alt={inspectPortfolioImages[inspectPortfolioIndex].caption || `${inspectVenueModal.title} portfolio image ${inspectPortfolioIndex + 1}`}
+                    style={{ display: 'block', maxWidth: '100%', maxHeight: '78vh', margin: '0 auto', objectFit: 'contain', borderRadius: '10px' }}
+                  />
+                  {(inspectPortfolioImages[inspectPortfolioIndex].caption || inspectPortfolioImages.length > 1) && (
+                    <figcaption style={{ marginTop: '12px', color: '#e2e8f0', fontSize: '0.9rem' }}>
+                      {inspectPortfolioImages[inspectPortfolioIndex].caption}
+                      {inspectPortfolioImages.length > 1 && ` · ${inspectPortfolioIndex + 1} of ${inspectPortfolioImages.length}`}
+                    </figcaption>
+                  )}
+                </figure>
+                {inspectPortfolioImages.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setInspectPortfolioIndex(index => index === null ? null : (index + 1) % inspectPortfolioImages.length);
+                    }}
+                    aria-label="Next portfolio image"
+                    style={{ position: 'absolute', right: '18px', width: '44px', height: '44px', border: 0, borderRadius: '50%', display: 'grid', placeItems: 'center', color: '#fff', background: 'rgba(255,255,255,.14)', cursor: 'pointer' }}
+                  >
+                    <ChevronRight size={24} />
+                  </button>
+                )}
+              </div>
+            )}
+            </>
           )}
 
           {/* MODAL 6: Reject Venue with Reason Modal */}
