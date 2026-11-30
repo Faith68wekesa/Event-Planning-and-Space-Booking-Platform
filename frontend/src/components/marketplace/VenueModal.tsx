@@ -19,6 +19,68 @@ interface VenueModalProps {
 
 const LEGACY_SERVICE_CATEGORIES = new Set(['PHOTOGRAPHY', 'CATERING', 'DECORATION', 'ENTERTAINMENT', 'PLANNING', 'SOUND']);
 
+type ServiceDescriptionField = 'inclusions' | 'eventTypes' | 'equipment' | 'pricing' | 'duration' | 'maxGuests' | 'availability';
+
+interface ParsedServiceDescription {
+  about: string;
+  inclusions: string;
+  eventTypes: string;
+  equipment: string;
+  pricing: string;
+  duration: string;
+  maxGuests: string;
+  availability: string;
+}
+
+const SERVICE_DESCRIPTION_MARKERS: { key: ServiceDescriptionField; pattern: RegExp }[] = [
+  { key: 'inclusions', pattern: /What['’]s Included(?:\s*\/\s*Package Details)?\s*:/i },
+  { key: 'eventTypes', pattern: /(?:Supported Event Types|Event Types Supported)\s*:/i },
+  { key: 'equipment', pattern: /Special Equipment\s*(?:&|and)\s*Capabilities\s*:/i },
+  { key: 'pricing', pattern: /Pricing Basis\s*:/i },
+  { key: 'duration', pattern: /Duration\s*:/i },
+  { key: 'maxGuests', pattern: /Max(?:imum)? Guests Supported\s*:/i },
+  { key: 'availability', pattern: /Availability\s*:/i },
+];
+
+const parseServiceDescription = (description: string): ParsedServiceDescription => {
+  const parsed: ParsedServiceDescription = {
+    about: '',
+    inclusions: '',
+    eventTypes: '',
+    equipment: '',
+    pricing: '',
+    duration: '',
+    maxGuests: '',
+    availability: '',
+  };
+  const markers = SERVICE_DESCRIPTION_MARKERS.flatMap(({ key, pattern }) => {
+    const match = pattern.exec(description);
+    return match
+      ? [{ key, start: match.index, valueStart: match.index + match[0].length }]
+      : [];
+  }).sort((left, right) => left.start - right.start);
+
+  parsed.about = description
+    .slice(0, markers[0]?.start ?? description.length)
+    .trim()
+    .replace(/[\s,:;]+$/, '');
+
+  markers.forEach((marker, index) => {
+    const nextMarker = markers[index + 1];
+    parsed[marker.key] = description
+      .slice(marker.valueStart, nextMarker?.start ?? description.length)
+      .trim()
+      .replace(/^[\s,:;]+|[\s,;]+$/g, '');
+  });
+
+  return parsed;
+};
+
+const splitServiceList = (value: string): string[] => value
+  .split(/\r?\n|[,;]/)
+  .map(item => item.replace(/^[\s•-]+/, '').trim())
+  .filter(Boolean);
+
 const isServiceListing = (venue: Venue): boolean => {
   if (venue.listing_type) return venue.listing_type === 'SERVICE';
   return Boolean(venue.vendor || venue.vendor_name || Number(venue.capacity) === 0 || LEGACY_SERVICE_CATEGORIES.has(venue.category));
@@ -157,6 +219,22 @@ export const VenueModal: React.FC<VenueModalProps> = ({
     : Number(venue.rating || 0).toFixed(1);
   const displayCount = reviews.length > 0 ? reviews.length : Number(venue.review_count || 0);
   const isService = isServiceListing(venue);
+  const serviceDetails = isService ? parseServiceDescription(venue.description || '') : null;
+  const serviceMaxGuests = serviceDetails?.maxGuests || (
+    Number(venue.capacity) > 0 ? `${venue.capacity} Guests` : 'Not specified'
+  );
+  const serviceMaxGuestsDisplay = /guest/i.test(serviceMaxGuests) || serviceMaxGuests === 'Not specified'
+    ? serviceMaxGuests
+    : `${serviceMaxGuests} Guests`;
+  const serviceFacts = [
+    { label: 'Event Types', value: serviceDetails?.eventTypes || 'Not specified' },
+    { label: 'Duration', value: serviceDetails?.duration || 'Not specified' },
+    { label: 'Max Guests', value: serviceMaxGuestsDisplay },
+    { label: 'Availability', value: serviceDetails?.availability || 'Not specified' },
+    { label: 'Pricing', value: serviceDetails?.pricing || 'Not specified' },
+  ];
+  const serviceInclusions = splitServiceList(serviceDetails?.inclusions || '');
+  const serviceEquipment = splitServiceList(serviceDetails?.equipment || '');
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -248,7 +326,7 @@ export const VenueModal: React.FC<VenueModalProps> = ({
             </div>
           </div>
 
-          <div className="listing-detail-facts" style={{
+          {!isService && <div className="listing-detail-facts" style={{
             display: 'flex',
             gap: '16px',
             background: '#f8fafc',
@@ -281,7 +359,7 @@ export const VenueModal: React.FC<VenueModalProps> = ({
                   : (venue.price_per_hour ? `KES ${venue.price_per_hour.toLocaleString()} / hr` : 'Full Day Only')}
               </span>
             </div>
-          </div>
+          </div>}
 
           <section aria-label="Listing portfolio" style={{ margin: '0 0 20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '10px' }}>
@@ -329,10 +407,58 @@ export const VenueModal: React.FC<VenueModalProps> = ({
             )}
           </section>
 
-          <div style={{ marginBottom: '12px' }}>
-            <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', marginBottom: '8px' }}>{isService ? 'About this Service' : 'About this Venue'}</h3>
-            <p style={{ color: '#475569', lineHeight: 1.6 }}>{venue.description || 'Verified event space equipped with full infrastructure, convenient accessibility, and professional management.'}</p>
-          </div>
+          {isService && serviceDetails ? (
+            <section className="listing-detail-service" aria-label="Service information">
+              {serviceDetails.about && (
+                <div className="listing-detail-service-about">
+                  <h3>About this Service</h3>
+                  <p>{serviceDetails.about}</p>
+                </div>
+              )}
+
+              <div className="listing-detail-service-facts" aria-label="Service details">
+                {serviceFacts.map(fact => (
+                  <div className="listing-detail-service-fact" key={fact.label}>
+                    <span>{fact.label}</span>
+                    <strong>{fact.value}</strong>
+                  </div>
+                ))}
+              </div>
+
+              <section className="listing-detail-service-inclusions" aria-labelledby="service-inclusions-title">
+                <h3 id="service-inclusions-title">What's Included</h3>
+                {serviceInclusions.length > 0 ? (
+                  <ul>
+                    {serviceInclusions.map((item, index) => (
+                      <li key={`${item}-${index}`}><CheckCircle2 size={16} />{item}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>Package details have not been provided yet.</p>
+                )}
+                {serviceEquipment.length > 0 && (
+                  <div className="listing-detail-service-equipment">
+                    <h4>Equipment &amp; capabilities</h4>
+                    <ul>
+                      {serviceEquipment.map((item, index) => (
+                        <li key={`${item}-${index}`}><CheckCircle2 size={16} />{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </section>
+            </section>
+          ) : !isService ? (
+            <div style={{ marginBottom: '12px' }}>
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', marginBottom: '8px' }}>About this Venue</h3>
+              <p style={{ color: '#475569', lineHeight: 1.6 }}>{venue.description || 'Verified event space equipped with full infrastructure, convenient accessibility, and professional management.'}</p>
+            </div>
+          ) : (
+            <div style={{ marginBottom: '12px' }}>
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', marginBottom: '8px' }}>About this Service</h3>
+              <p style={{ color: '#475569', lineHeight: 1.6 }}>{venue.description || 'Service details have not been provided yet.'}</p>
+            </div>
+          )}
 
           {/* Real-time Customer Date Availability Checker (No login required) */}
           <div className="listing-detail-availability" style={{

@@ -116,6 +116,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }, [homeRequest]);
 
   useEffect(() => {
+    if (activeTab === 'bookings') setActiveTab('overview');
+  }, [activeTab]);
+
+  useEffect(() => {
     const closeAccountMenu = (event: MouseEvent) => {
       if (!accountMenuRef.current?.contains(event.target as Node)) setShowAccountMenu(false);
     };
@@ -359,13 +363,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleOpenNotification = (notification: NotificationItem) => {
     const adminTabs: AdminTab[] = [
-      'overview', 'users', 'bookings', 'venues', 'verifications',
+      'overview', 'users', 'venues', 'verifications',
       'reviews', 'analytics', 'settings', 'profile',
     ];
     if (notification.target_tab && adminTabs.includes(notification.target_tab as AdminTab)) {
       setActiveTab(notification.target_tab as AdminTab);
-    } else if (notification.booking) {
-      setActiveTab('bookings');
     } else {
       setActiveTab('overview');
     }

@@ -314,12 +314,15 @@ export const ApiService = {
     }
   },
 
-  async sendOTP(email: string): Promise<{ success: boolean; error?: string }> {
+  async sendOTP(
+    email: string,
+    purpose: 'registration' | 'password_reset' = 'registration',
+  ): Promise<{ success: boolean; error?: string }> {
     try {
       const res = await fetch(`${API_BASE}/otp/send/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, purpose }),
       });
       const data = await res.json();
       return res.ok

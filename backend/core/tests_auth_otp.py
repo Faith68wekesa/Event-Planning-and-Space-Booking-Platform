@@ -39,6 +39,43 @@ class EmailOTPRegistrationTests(TestCase):
         self.assertIn(otp.otp_code, mail.outbox[0].body)
         self.assertNotIn(otp.otp_code, str(response.data))
 
+    def test_registration_otp_is_not_sent_for_an_existing_email(self):
+        User.objects.create_user(
+            username='existing-customer',
+            email=self.email,
+            password='ExistingPassword123!',
+        )
+
+        response = self.client.post(
+            '/api/otp/send/',
+            {'email': self.email.upper(), 'purpose': 'registration'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertIn('already exists', response.data['error'])
+        self.assertIn('sign in', response.data['error'])
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertFalse(EmailOTP.objects.filter(email=self.email).exists())
+
+    def test_password_reset_otp_remains_available_for_existing_email(self):
+        User.objects.create_user(
+            username='existing-customer',
+            email=self.email,
+            password='ExistingPassword123!',
+        )
+
+        response = self.client.post(
+            '/api/otp/send/',
+            {'email': self.email, 'purpose': 'password_reset'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.email])
+        self.assertTrue(EmailOTP.objects.filter(email=self.email).exists())
+
     @patch('core.views.random.randint', side_effect=[111111, 222222])
     def test_resending_otp_sends_a_fresh_code_and_restarts_expiry(self, _randint):
         first_response = self.client.post(
@@ -105,6 +142,24 @@ class EmailOTPRegistrationTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn('verification code', str(response.data).lower())
         self.assertFalse(User.objects.filter(email=self.email).exists())
+
+    def test_registration_rejects_an_existing_email_even_with_valid_otp(self):
+        User.objects.create_user(
+            username='existing-customer',
+            email=self.email,
+            password='ExistingPassword123!',
+        )
+        EmailOTP.objects.create(email=self.email, otp_code='123456')
+
+        response = self.client.post(
+            '/api/auth/register/',
+            {**self.registration_data, 'otp': '123456'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertIn('already exists', response.data['error'])
+        self.assertEqual(User.objects.filter(email__iexact=self.email).count(), 1)
 
     def test_registration_rejects_incorrect_otp(self):
         EmailOTP.objects.create(email=self.email, otp_code='123456')

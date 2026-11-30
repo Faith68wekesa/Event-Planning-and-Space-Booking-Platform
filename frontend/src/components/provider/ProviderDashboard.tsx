@@ -179,9 +179,20 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
   // Modal states
   const [showAddSpaceModal, setShowAddSpaceModal] = useState(false);
   const [showAddServiceModal, setShowAddServiceModal] = useState(false);
+  const [listingToDelete, setListingToDelete] = useState<{ id: number; title: string } | null>(null);
+  const [isDeletingListing, setIsDeletingListing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [spaceErrorNotice, setSpaceErrorNotice] = useState<string | null>(null);
   const [serviceErrorNotice, setServiceErrorNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!listingToDelete || isDeletingListing) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setListingToDelete(null);
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [listingToDelete, isDeletingListing]);
 
   // New Space Form
   const [newSpace, setNewSpace] = useState({
@@ -660,15 +671,22 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
     }
   };
 
-  const handleDeleteListing = async (id: number, title: string) => {
-    if (!window.confirm(`Are you sure you want to delete "${title}"?`)) return;
-    const ok = await ApiService.deleteVenue(id);
+  const handleDeleteListing = (id: number, title: string) => {
+    setListingToDelete({ id, title });
+  };
+
+  const confirmDeleteListing = async () => {
+    if (!listingToDelete || isDeletingListing) return;
+    setIsDeletingListing(true);
+    const ok = await ApiService.deleteVenue(listingToDelete.id);
     if (ok) {
-      showListingDeletedToast(title);
+      showListingDeletedToast(listingToDelete.title);
+      setListingToDelete(null);
       fetchData();
     } else {
-      toast.error("Failed to delete listing.");
+      toast.error('Failed to delete listing.');
     }
+    setIsDeletingListing(false);
   };
 
   const handleUpdateBookingStatus = async (id: number, status: BookingStatus) => {
@@ -2589,6 +2607,102 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
         )}
 
       </main>
+
+      {listingToDelete && (
+        <div
+          onClick={() => {
+            if (!isDeletingListing) setListingToDelete(null);
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1100,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px',
+            background: 'rgba(15, 23, 42, 0.58)',
+            backdropFilter: 'blur(4px)',
+          }}
+        >
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-listing-title"
+            aria-describedby="delete-listing-description"
+            onClick={event => event.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '440px',
+              padding: '28px',
+              borderRadius: '20px',
+              background: '#fff',
+              boxShadow: '0 24px 64px rgba(15, 23, 42, 0.28)',
+            }}
+          >
+            <div
+              style={{
+                display: 'grid',
+                placeItems: 'center',
+                width: '52px',
+                height: '52px',
+                marginBottom: '18px',
+                borderRadius: '16px',
+                background: '#fef2f2',
+                color: '#dc2626',
+              }}
+            >
+              <Trash2 size={23} />
+            </div>
+            <h2
+              id="delete-listing-title"
+              style={{ margin: '0 0 8px', color: '#0f172a', fontSize: '1.2rem', fontWeight: 800 }}
+            >
+              Delete this listing?
+            </h2>
+            <p
+              id="delete-listing-description"
+              style={{ margin: '0 0 24px', color: '#64748b', fontSize: '0.92rem', lineHeight: 1.55 }}
+            >
+              <strong style={{ color: '#334155' }}>{listingToDelete.title}</strong> will be permanently removed. This action cannot be undone.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button
+                type="button"
+                disabled={isDeletingListing}
+                onClick={() => setListingToDelete(null)}
+                style={{
+                  padding: '10px 16px',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '10px',
+                  background: '#fff',
+                  color: '#334155',
+                  fontWeight: 700,
+                  cursor: isDeletingListing ? 'not-allowed' : 'pointer',
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingListing}
+                onClick={() => void confirmDeleteListing()}
+                style={{
+                  padding: '10px 16px',
+                  border: 0,
+                  borderRadius: '10px',
+                  background: isDeletingListing ? '#fca5a5' : '#dc2626',
+                  color: '#fff',
+                  fontWeight: 700,
+                  cursor: isDeletingListing ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {isDeletingListing ? 'Deleting...' : 'Delete listing'}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {/* MODAL: ADD SPACE */}
       {showAddSpaceModal && (

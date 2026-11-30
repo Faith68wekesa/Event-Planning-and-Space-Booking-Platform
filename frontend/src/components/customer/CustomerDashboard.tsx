@@ -309,8 +309,6 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   }, [currentUser?.id]);
 
   const handleNotificationClick = async (notification: NotificationItem) => {
-    if (!notification.event && !notification.booking && !notification.source_message) return;
-
     if (!notification.is_read) {
       const markedRead = currentUser?.id
         ? await ApiService.markNotificationRead(notification.id, currentUser.id)
@@ -325,6 +323,8 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
     }
 
     setShowNotifications(false);
+    if (!notification.event && !notification.booking && !notification.source_message) return;
+
     if (notification.event) {
       setNotificationTarget({
         notificationId: notification.id,
@@ -1062,16 +1062,17 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
           <div className="customer-topbar-actions">
             {(() => {
               const unreadNotifsCount = notifications.filter(n => !n.is_read).length;
-              const totalBadge = unreadNotifsCount + pendingCount;
               return (
                 <div style={{ position: 'relative' }}>
                   <button
                     className="customer-notif-btn"
                     onClick={() => setShowNotifications(!showNotifications)}
                     title="Notifications"
+                    aria-label={`Notifications${unreadNotifsCount ? ` (${unreadNotifsCount} unread)` : ''}`}
+                    aria-expanded={showNotifications}
                   >
                     <Bell size={20} />
-                    {totalBadge > 0 && <span className="customer-notif-badge">{totalBadge}</span>}
+                    {unreadNotifsCount > 0 && <span className="customer-notif-badge">{unreadNotifsCount}</span>}
                   </button>
 
                   {/* Notification Popover */}
@@ -1132,8 +1133,8 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                           notifications.map((n) => (
                             <div
                               key={n.id}
-                              role={n.event || n.booking || n.source_message ? 'button' : undefined}
-                              tabIndex={n.event || n.booking || n.source_message ? 0 : -1}
+                              role="button"
+                              tabIndex={0}
                               aria-label={
                                 n.message_sender_id
                                   ? `Open conversation: ${n.message}`
@@ -1141,13 +1142,11 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                                     ? `Open booking: ${n.message}`
                                     : n.event
                                       ? `Open activity: ${n.message}`
-                                      : undefined
+                                        : `Open notification: ${n.message}`
                               }
-                              onClick={() => {
-                                if (n.event || n.booking || n.source_message) void handleNotificationClick(n);
-                              }}
+                              onClick={() => void handleNotificationClick(n)}
                               onKeyDown={(event) => {
-                                if ((n.event || n.booking || n.source_message) && (event.key === 'Enter' || event.key === ' ')) {
+                                if (event.key === 'Enter' || event.key === ' ') {
                                   event.preventDefault();
                                   void handleNotificationClick(n);
                                 }
@@ -1157,7 +1156,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                                 background: n.is_read ? '#f8fafc' : '#f0fdf4',
                                 border: n.is_read ? '1px solid #e2e8f0' : '1px solid #bbf7d0',
                                 borderRadius: '10px',
-                                cursor: n.event || n.booking || n.source_message ? 'pointer' : 'default',
+                                cursor: 'pointer',
                                 transition: 'all 0.15s ease',
                               }}
                             >

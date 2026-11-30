@@ -46,7 +46,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initia
     if (resendCooldown > 0 || !formData.email) return;
     setLoading(true);
     try {
-      const result = await ApiService.sendOTP(formData.email);
+      const result = await ApiService.sendOTP(formData.email, 'registration');
       if (result.success) {
         toast.success("Verification code resent to your email.");
         setResendCooldown(30);
@@ -85,7 +85,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initia
           setMode('login');
           return;
         }
-        const result = await ApiService.sendOTP(formData.email);
+        const result = await ApiService.sendOTP(formData.email, 'registration');
         if (result.success) {
           setResendCooldown(30);
           toast.success("Verification code sent. Choose your account type to continue.");
@@ -134,7 +134,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initia
             setErrorNotice("Please enter your registered email address.");
             return;
           }
-          const result = await ApiService.sendOTP(formData.email);
+          const result = await ApiService.sendOTP(formData.email, 'password_reset');
           if (result.success) {
             toast.success("Reset code sent to your email!");
             setForgotStep('verify_reset');

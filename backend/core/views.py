@@ -2230,13 +2230,22 @@ class VenueOwnerBookingsView(APIView):
 @permission_classes([AllowAny])
 def send_otp(request):
     email = str(request.data.get('email') or '').strip().lower()
+    purpose = str(request.data.get('purpose') or 'registration').strip().lower()
     if not email:
         return Response({'error': 'Email is required'}, status=status.HTTP_400_BAD_REQUEST)
+    if purpose not in {'registration', 'password_reset'}:
+        return Response({'error': 'Invalid verification code purpose.'}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
         validate_email(email)
     except DjangoValidationError:
         return Response({'error': 'Enter a valid email address.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if purpose == 'registration' and User.objects.filter(email__iexact=email).exists():
+        return Response(
+            {'error': 'An account with this email already exists. Please sign in instead.'},
+            status=status.HTTP_409_CONFLICT,
+        )
 
     if not settings.EMAIL_HOST or not settings.DEFAULT_FROM_EMAIL:
         logging.getLogger(__name__).error('OTP email delivery is not configured.')
@@ -2387,10 +2396,13 @@ def register_user(request):
 
     if not email:
         return Response({'error': 'Email address is required'}, status=status.HTTP_400_BAD_REQUEST)
+    if User.objects.filter(email__iexact=email).exists():
+        return Response(
+            {'error': 'An account with this email already exists. Please sign in instead.'},
+            status=status.HTTP_409_CONFLICT,
+        )
     if not otp_code:
         return Response({'error': 'A valid email verification code is required before registration.'}, status=status.HTTP_400_BAD_REQUEST)
-    if User.objects.filter(email__iexact=email).exists():
-        return Response({'error': 'An account with this email address already exists. Please log in.'}, status=status.HTTP_400_BAD_REQUEST)
     if User.objects.filter(username__iexact=username).exists():
         return Response({'error': 'This username is already taken'}, status=status.HTTP_400_BAD_REQUEST)
         
