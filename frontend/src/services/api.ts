@@ -73,7 +73,7 @@ export const getApiAuthToken = (): string | null => {
       currentAuthToken = stored;
       return currentAuthToken;
     }
-  } catch (e) {}
+  } catch {}
 
   return null;
 };
@@ -89,7 +89,7 @@ export const getApiCurrentUserId = (): number | null => {
         return currentUserId;
       }
     }
-  } catch (e) {}
+  } catch {}
   return null;
 };
 

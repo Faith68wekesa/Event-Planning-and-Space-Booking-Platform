@@ -2,18 +2,18 @@ import React, { useState, useEffect, useRef } from 'react';
 import type { UserRole, Venue, Vendor, VenueOwner, Booking, PlatformStats, FilterState } from './types';
 import { ApiService, setApiCurrentUserId, setApiAuthToken } from './services/api.ts';
 import type { ListingDateAvailability } from './services/api.ts';
-import { LandingPage } from './components/LandingPage.tsx';
-import { Navbar } from './components/Navbar.tsx';
-import { HeroSearch } from './components/HeroSearch.tsx';
-import { VenueGrid } from './components/VenueGrid.tsx';
-import { FilterSidebar } from './components/FilterSidebar.tsx';
-import { VenueModal } from './components/VenueModal.tsx';
-import { BookingModal } from './components/BookingModal.tsx';
-import { CustomerDashboard } from './components/CustomerDashboard.tsx';
-import { AdminDashboard } from './components/AdminDashboard.tsx';
-import { ProviderDashboard } from './components/ProviderDashboard.tsx';
-import { AuthModal } from './components/AuthModal.tsx';
-import { BackButton } from './components/BackButton.tsx';
+import { LandingPage } from './components/marketplace/LandingPage.tsx';
+import { Navbar } from './components/layout/Navbar.tsx';
+import { HeroSearch } from './components/marketplace/HeroSearch.tsx';
+import { VenueGrid } from './components/marketplace/VenueGrid.tsx';
+import { FilterSidebar } from './components/marketplace/FilterSidebar.tsx';
+import { VenueModal } from './components/marketplace/VenueModal.tsx';
+import { BookingModal } from './components/booking/BookingModal.tsx';
+import { CustomerDashboard } from './components/customer/CustomerDashboard.tsx';
+import { AdminDashboard } from './components/admin/AdminDashboard.tsx';
+import { ProviderDashboard } from './components/provider/ProviderDashboard.tsx';
+import { AuthModal } from './components/auth/AuthModal.tsx';
+import { BackButton } from './components/layout/BackButton.tsx';
 import type { User as UserType } from './types';
 import { Toaster, toast } from 'react-hot-toast';
 import { LogOut } from 'lucide-react';
@@ -69,7 +69,7 @@ export const App: React.FC = () => {
         const parsed = JSON.parse(saved);
         if (parsed?.user) return parsed.user;
       }
-    } catch (e) { }
+    } catch { }
     return null;
   });
 
@@ -80,7 +80,7 @@ export const App: React.FC = () => {
         const parsed = JSON.parse(saved);
         if (parsed?.vendor_profile) return parsed.vendor_profile;
       }
-    } catch (e) { }
+    } catch { }
     return null;
   });
 
@@ -91,7 +91,7 @@ export const App: React.FC = () => {
         const parsed = JSON.parse(saved);
         if (parsed?.venue_owner_profile) return parsed.venue_owner_profile;
       }
-    } catch (e) { }
+    } catch { }
     return null;
   });
 
@@ -107,7 +107,7 @@ export const App: React.FC = () => {
           return 'PROVIDER';
         }
       }
-    } catch (e) { }
+    } catch { }
     return 'CUSTOMER';
   });
 
@@ -118,7 +118,7 @@ export const App: React.FC = () => {
         const parsed = JSON.parse(saved);
         return getDashboardTabForUser(parsed?.user || null);
       }
-    } catch (e) { }
+    } catch { }
     return 'landing';
   });
   const [adminHomeRequest, setAdminHomeRequest] = useState(0);
@@ -153,19 +153,29 @@ export const App: React.FC = () => {
   const [selectedVenue, setSelectedVenue] = useState<Venue | null>(null);
   const [customerChatPartnerId, setCustomerChatPartnerId] = useState<number | null>(null);
   const [bookingTargetVenue, setBookingTargetVenue] = useState<Venue | null>(null);
+  const [bookingTargetDate, setBookingTargetDate] = useState('');
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [isAdminAuthModal, setIsAdminAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [showLogoutConfirmation, setShowLogoutConfirmation] = useState(false);
 
-  const handleInterceptBook = (target: Venue) => {
+  const handleInterceptBook = (target: Venue, eventDate = filters.event_date) => {
     setBookingTargetVenue(target);
+    setBookingTargetDate(eventDate);
 
     if (!currentUser) {
       setIsAdminAuthModal(false);
       setAuthMode('login');
       setShowAuthModal(true);
     }
+  };
+
+  const handleBookFromVenueModal = (target: Venue, eventDate?: string) => {
+    setSelectedVenue(null);
+    if (window.history.state?.modal) {
+      window.history.replaceState({ ...window.history.state, modal: false }, '');
+    }
+    handleInterceptBook(target, eventDate);
   };
 
   const loadData = async () => {
@@ -268,7 +278,7 @@ export const App: React.FC = () => {
           vendor_profile: currentVendor,
           venue_owner_profile: currentVenueOwner,
         }));
-      } catch (e) { }
+      } catch { }
 
       ApiService.getBookings(currentUser.id).then(setBookings);
     } else {
@@ -278,7 +288,7 @@ export const App: React.FC = () => {
       try {
         localStorage.removeItem('locyfy_session_auth');
         localStorage.removeItem('locyfy_auth_token');
-      } catch (e) { }
+      } catch { }
 
       setBookings([]);
     }
@@ -382,6 +392,7 @@ export const App: React.FC = () => {
       // Back always closes any open popup first
       setSelectedVenue(null);
       setBookingTargetVenue(null);
+      setBookingTargetDate('');
 
       const state = event.state;
       if (!state?.tab) return;
@@ -421,25 +432,6 @@ export const App: React.FC = () => {
     setSelectedVenue(null);
     // Remove the history entry that was added when the popup opened
     if (window.history.state?.modal) window.history.back();
-  };
-
-  const handleOpenAdmin = () => {
-    if (!currentUser) {
-      toast('Please log in with an administrator account to access Admin Mode.', {
-        icon: '🔒',
-        duration: 4000,
-      });
-      setIsAdminAuthModal(true);
-      setAuthMode('login');
-      setShowAuthModal(true);
-      return;
-    }
-    if (!isAdmin) {
-      toast.error('Access Denied: Only platform administrators can access Admin Mode.');
-      return;
-    }
-    setActiveRole('ADMIN');
-    setActiveTab('admin-dashboard');
   };
 
   useEffect(() => {
@@ -668,7 +660,7 @@ export const App: React.FC = () => {
             venue={selectedVenue}
             currentUser={currentUser}
             onClose={handleCloseVenueModal}
-            onBook={(v) => setBookingTargetVenue(v)}
+            onBook={handleBookFromVenueModal}
             availabilityDate={filters.event_date}
             dateAvailability={availabilityByListingId[selectedVenue.id]}
             availabilityLoading={availabilityLoading}
@@ -686,9 +678,10 @@ export const App: React.FC = () => {
           <BookingModal
             venue={bookingTargetVenue}
             currentUser={currentUser}
-            initialEventDate={filters.event_date}
+            initialEventDate={bookingTargetDate || filters.event_date}
             onClose={() => {
               setBookingTargetVenue(null);
+              setBookingTargetDate('');
             }}
             onSuccess={handleBookSuccess}
           />
@@ -764,7 +757,6 @@ export const App: React.FC = () => {
                     <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
                       <li style={{ cursor: 'pointer', color: '#e6f7f3' }} onClick={() => navigateToTab('venues')}>Venues</li>
                       <li style={{ cursor: 'pointer', color: '#e6f7f3' }} onClick={() => navigateToTab('services')}>Service Listings</li>
-                      <li style={{ cursor: 'pointer', color: '#e6f7f3' }} onClick={() => setActiveTab('my-bookings')}>My Bookings</li>
                     </ul>
                   </div>
 
@@ -776,27 +768,10 @@ export const App: React.FC = () => {
                     </ul>
                   </div>
 
-                  <div>
-                    <h4 style={{ fontWeight: 700, marginBottom: '16px', letterSpacing: '0.05em', textTransform: 'uppercase', fontSize: '0.8rem' }}>Support</h4>
-                    <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                      <li style={{ cursor: 'pointer', color: '#e6f7f3' }}>Contact Us</li>
-                      <li style={{ cursor: 'pointer', color: '#e6f7f3' }}>FAQs</li>
-                      <li style={{ cursor: 'pointer', color: '#e6f7f3' }}>Help</li>
-                      {isAdmin && (
-                        <li style={{ cursor: 'pointer', color: '#e6f7f3' }} onClick={handleOpenAdmin}>Admin Portal</li>
-                      )}
-                    </ul>
-                  </div>
                 </div>
 
-                <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.2)', paddingTop: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', fontSize: '0.8rem', color: '#e6f7f3' }}>
-                  <div style={{ display: 'flex', gap: '24px' }}>
-                    <span style={{ cursor: 'pointer' }}>Privacy Policy</span>
-                    <span style={{ cursor: 'pointer' }}>Terms of Service</span>
-                  </div>
-                  <div>
-                    &copy; {new Date().getFullYear()} Locyfy. All rights reserved.
-                  </div>
+                <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.2)', paddingTop: '24px', textAlign: 'center', fontSize: '0.8rem', color: '#e6f7f3' }}>
+                  &copy; {new Date().getFullYear()} Locyfy. All rights reserved.
                 </div>
               </div>
             </footer>
@@ -811,6 +786,7 @@ export const App: React.FC = () => {
             setShowAuthModal(false);
             setIsAdminAuthModal(false);
             setBookingTargetVenue(null);
+            setBookingTargetDate('');
           }}
           onSuccess={(data) => {
             setShowAuthModal(false);
