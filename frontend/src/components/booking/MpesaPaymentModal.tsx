@@ -232,43 +232,41 @@ export const MpesaPaymentModal: React.FC<MpesaPaymentModalProps> = ({
                             )}
                         </button>
 
-                        {import.meta.env.DEV && (
-                            <div style={{ marginTop: '12px' }}>
-                                <button
-                                    type="button"
-                                    onClick={handleSimulatePayment}
-                                    disabled={submitting}
-                                    style={{
-                                        width: '100%',
-                                        minHeight: '46px',
-                                        padding: '11px 16px',
-                                        border: '1px solid #2563eb',
-                                        borderRadius: '10px',
-                                        background: 'linear-gradient(135deg, #3b82f6, #2563eb)',
-                                        color: '#ffffff',
-                                        fontSize: '0.92rem',
-                                        fontWeight: 700,
-                                        cursor: submitting ? 'not-allowed' : 'pointer',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        gap: '8px',
-                                        boxShadow: submitting ? 'none' : '0 4px 12px rgba(37, 99, 235, 0.24)',
-                                        opacity: submitting ? 0.75 : 1,
-                                        transition: 'all 0.2s ease',
-                                    }}
-                                >
-                                    {submitting ? (
-                                        <><Loader2 size={17} className="spin" /> Recording test payment...</>
-                                    ) : (
-                                        <><Play size={16} fill="currentColor" /> Simulate Test Payment</>
-                                    )}
-                                </button>
-                                <p style={{ margin: '7px 0 0', textAlign: 'center', color: '#64748b', fontSize: '0.74rem' }}>
-                                    Development only. No M-Pesa prompt or real charge.
-                                </p>
-                            </div>
-                        )}
+                        <div style={{ marginTop: '12px' }}>
+                            <button
+                                type="button"
+                                onClick={handleSimulatePayment}
+                                disabled={submitting}
+                                style={{
+                                    width: '100%',
+                                    minHeight: '46px',
+                                    padding: '11px 16px',
+                                    border: '1px solid #2563eb',
+                                    borderRadius: '10px',
+                                    background: 'linear-gradient(135deg, #3b82f6, #2563eb)',
+                                    color: '#ffffff',
+                                    fontSize: '0.92rem',
+                                    fontWeight: 700,
+                                    cursor: submitting ? 'not-allowed' : 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: '8px',
+                                    boxShadow: submitting ? 'none' : '0 4px 12px rgba(37, 99, 235, 0.24)',
+                                    opacity: submitting ? 0.75 : 1,
+                                    transition: 'all 0.2s ease',
+                                }}
+                            >
+                                {submitting ? (
+                                    <><Loader2 size={17} className="spin" /> Recording test payment...</>
+                                ) : (
+                                    <><Play size={16} fill="currentColor" /> Simulate Test Payment</>
+                                )}
+                            </button>
+                            <p style={{ margin: '7px 0 0', textAlign: 'center', color: '#64748b', fontSize: '0.74rem' }}>
+                                Test only. The server may disable simulation in production.
+                            </p>
+                        </div>
 
                         <div style={{
                             display: 'flex', alignItems: 'center', justifyContent: 'center',
