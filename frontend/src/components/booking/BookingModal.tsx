@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import type { Venue, Vendor, Booking, User } from '../../types';
+import type { Venue, Vendor, Booking, User, EventItem } from '../../types';
 import { ApiService } from '../../services/api';
 import { X, ShieldCheck, MapPin, Star, Users, Clock, ImageOff } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -9,6 +9,7 @@ interface BookingModalProps {
   vendor?: Vendor | null;
   currentUser: User;
   initialEventDate?: string;
+  initialEvent?: EventItem | null;
   onClose: () => void;
   onSuccess: (newBooking: Booking) => void;
 }
@@ -18,10 +19,21 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   vendor,
   currentUser,
   initialEventDate = '',
+  initialEvent = null,
   onClose,
   onSuccess,
 }) => {
   const defaultPrice = venue ? Number(venue.price_per_day || 0) : (vendor ? Number(vendor.starting_price || 0) : 0);
+  const savedEventType = initialEvent?.event_type.toLowerCase() || '';
+  const initialBookingEventType = savedEventType.includes('birthday')
+    ? 'Birthday Party'
+    : savedEventType.includes('wedding')
+      ? 'Wedding Reception'
+      : savedEventType.includes('corporate')
+        ? 'Corporate Event'
+        : savedEventType.includes('private dinner')
+          ? 'Private Dinner'
+          : initialEvent ? 'Other' : 'Birthday Party';
   const targetTitle = venue ? venue.title : (vendor ? vendor.business_name : 'Event Service');
   const isServiceListing = venue?.listing_type === 'SERVICE';
   const targetLocation = venue ? venue.location : 'Nairobi Central';
@@ -33,14 +45,18 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   const today = new Date();
   const minimumEventDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
-  const [eventTitle, setEventTitle] = useState('');
-  const [eventType, setEventType] = useState('Birthday Party');
-  const [customEventType, setCustomEventType] = useState('');
-  const [eventDate, setEventDate] = useState(initialEventDate);
-  const [guestCount, setGuestCount] = useState<string>('');
-  const [startTime, setStartTime] = useState('15:00');
-  const [endTime, setEndTime] = useState('22:00');
-  const [notes, setNotes] = useState('');
+  const [eventTitle, setEventTitle] = useState(initialEvent?.name || '');
+  const [eventType, setEventType] = useState(initialBookingEventType);
+  const [customEventType, setCustomEventType] = useState(
+    initialBookingEventType === 'Other' ? initialEvent?.event_type || '' : ''
+  );
+  const [eventDate, setEventDate] = useState(initialEvent?.date || initialEventDate);
+  const [guestCount, setGuestCount] = useState<string>(
+    initialEvent?.expected_guest_count ? String(initialEvent.expected_guest_count) : ''
+  );
+  const [startTime, setStartTime] = useState(initialEvent?.start_time || '15:00');
+  const [endTime, setEndTime] = useState(initialEvent?.end_time || '22:00');
+  const [notes, setNotes] = useState(initialEvent?.description || '');
   const [submitting, setSubmitting] = useState(false);
 
   const [contactName, setContactName] = useState(

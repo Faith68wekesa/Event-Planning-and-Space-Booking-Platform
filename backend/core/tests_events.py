@@ -2,7 +2,7 @@ from django.test import TestCase
 from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
 from rest_framework import status
-from core.models import Event
+from core.models import Booking, Event, EventPlannedListing, Venue, VenueOwnerProfile
 import datetime
 
 User = get_user_model()
@@ -36,6 +36,24 @@ class EventModule1Tests(TestCase):
             expected_guest_count=80,
             budget=60000.00,
             description='A celebration to mark a new chapter.'
+        )
+        self.owner_profile = VenueOwnerProfile.objects.create(
+            user=self.user1,
+            business_name='Nyeri Event Spaces',
+            verification_status='APPROVED',
+            is_verified=True,
+        )
+        self.plannable_listing = Venue.objects.create(
+            owner=self.owner_profile,
+            listing_type='VENUE',
+            title='Nyeri Garden Venue',
+            category='WEDDING',
+            location='Nyeri County, Kenya',
+            capacity=100,
+            price_per_day=10000,
+            approval_status='APPROVED',
+            is_verified=True,
+            is_available=True,
         )
 
     def test_customer_can_list_own_events_authenticated(self):
@@ -162,4 +180,47 @@ class EventModule1Tests(TestCase):
         self.client.force_authenticate(user=self.user1)
         del_res = self.client.delete(f'/api/event-services/{service_id}/')
         self.assertEqual(del_res.status_code, status.HTTP_204_NO_CONTENT)
+
+    def test_customer_can_plan_existing_listing_without_booking_it(self):
+        self.client.force_authenticate(user=self.user1)
+        response = self.client.post('/api/event-planned-listings/', {
+            'event': self.event1.id,
+            'listing': self.plannable_listing.id,
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['listing_details']['id'], self.plannable_listing.id)
+        self.assertEqual(response.data['event'], self.event1.id)
+        self.assertFalse(Booking.objects.filter(customer=self.user1).exists())
+        self.assertEqual(EventPlannedListing.objects.count(), 1)
+
+        event_response = self.client.get(f'/api/events/{self.event1.id}/')
+        self.assertEqual(event_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(event_response.data['planned_listings']), 1)
+
+        duplicate_response = self.client.post('/api/event-planned-listings/', {
+            'event': self.event1.id,
+            'listing': self.plannable_listing.id,
+        })
+        self.assertEqual(duplicate_response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_customer_cannot_access_another_customers_planned_listing(self):
+        self.client.force_authenticate(user=self.user1)
+        create_response = self.client.post('/api/event-planned-listings/', {
+            'event': self.event1.id,
+            'listing': self.plannable_listing.id,
+        })
+        self.assertEqual(create_response.status_code, status.HTTP_201_CREATED)
+
+        self.client.force_authenticate(user=self.user2)
+        list_response = self.client.get(f'/api/event-planned-listings/?event={self.event1.id}')
+        self.assertEqual(list_response.status_code, status.HTTP_200_OK)
+        results = list_response.data if isinstance(list_response.data, list) else list_response.data.get('results', [])
+        self.assertEqual(results, [])
+
+        delete_response = self.client.delete(
+            f"/api/event-planned-listings/{create_response.data['id']}/"
+        )
+        self.assertEqual(delete_response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertTrue(EventPlannedListing.objects.filter(id=create_response.data['id']).exists())
 

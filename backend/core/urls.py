@@ -2,7 +2,7 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .views import (
     UserViewSet, VendorProfileViewSet, VenueOwnerProfileViewSet, VenueViewSet, PortfolioImageViewSet,
-    BookingViewSet, ReviewViewSet, MessageViewSet, EventViewSet, EventServiceViewSet, platform_stats,
+    BookingViewSet, ReviewViewSet, MessageViewSet, EventViewSet, EventServiceViewSet, EventPlannedListingViewSet, platform_stats,
     VendorDashboardView, VendorBookingsView,
     VenueOwnerDashboardView, VenueOwnerBookingsView,
     send_otp, verify_otp, reset_password,
@@ -32,6 +32,7 @@ router.register(r'reviews', ReviewViewSet, basename='review')
 router.register(r'messages', MessageViewSet, basename='message')
 router.register(r'events', EventViewSet, basename='event')
 router.register(r'event-services', EventServiceViewSet, basename='event-service')
+router.register(r'event-planned-listings', EventPlannedListingViewSet, basename='event-planned-listing')
 router.register(r'notifications', NotificationViewSet, basename='notification')
 router.register(r'documents', VerificationDocumentViewSet, basename='verification-document')
 

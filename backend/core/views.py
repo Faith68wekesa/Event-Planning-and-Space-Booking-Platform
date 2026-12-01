@@ -9,14 +9,14 @@ from django.contrib.auth import authenticate
 from django.db import transaction
 from django.db.models import Count, Prefetch, Q, Sum
 from .models import (
-    User, VendorProfile, VenueOwnerProfile, Venue, PortfolioImage, Booking, Review, EmailOTP, Message, Event, EventService,
+    User, VendorProfile, VenueOwnerProfile, Venue, PortfolioImage, Booking, Review, EmailOTP, Message, Event, EventPlannedListing, EventService,
     ProviderAvailabilitySetting,
     Notification, CustomerReminderPreference, VerificationDocument, UserInteraction,
     Payment,
 )
 from .serializers import (
     UserSerializer, VendorProfileSerializer, VenueOwnerProfileSerializer, VenueSerializer, 
-    PortfolioImageSerializer, BookingSerializer, ReviewSerializer, MessageSerializer, EventSerializer, EventServiceSerializer,
+    PortfolioImageSerializer, BookingSerializer, ReviewSerializer, MessageSerializer, EventSerializer, EventServiceSerializer, EventPlannedListingSerializer,
     NotificationSerializer, CustomerReminderPreferenceSerializer, VerificationDocumentSerializer,
     UserInteractionSerializer, PaymentSerializer,
 )
@@ -1918,6 +1918,51 @@ class EventViewSet(viewsets.ModelViewSet):
             if owner_id and int(owner_id) != obj.owner_id:
                 from rest_framework.exceptions import PermissionDenied
                 raise PermissionDenied("You do not have permission to access or modify this event.")
+
+
+class EventPlannedListingViewSet(viewsets.ModelViewSet):
+    serializer_class = EventPlannedListingSerializer
+    http_method_names = ['get', 'post', 'delete', 'head', 'options']
+
+    def get_queryset(self):
+        queryset = EventPlannedListing.objects.select_related(
+            'event', 'listing'
+        )
+        user = self.request.user
+        if user and user.is_authenticated:
+            queryset = queryset.filter(event__owner=user)
+        else:
+            user_id = (
+                self.request.query_params.get('user')
+                or self.request.query_params.get('user_id')
+                or self.request.headers.get('X-User-Id')
+            )
+            if not user_id:
+                return queryset.none()
+            queryset = queryset.filter(event__owner_id=user_id)
+
+        event_id = self.request.query_params.get('event')
+        if event_id:
+            queryset = queryset.filter(event_id=event_id)
+        return queryset
+
+    def perform_create(self, serializer):
+        event = serializer.validated_data['event']
+        listing = serializer.validated_data['listing']
+        user = self.request.user
+        user_id = user.pk if user and user.is_authenticated else self.request.headers.get('X-User-Id')
+
+        try:
+            user_id = int(user_id)
+        except (TypeError, ValueError):
+            raise PermissionDenied("Sign in to add listings to an event plan.")
+
+        if event.owner_id != user_id:
+            raise PermissionDenied("You can only add listings to your own event plans.")
+        if not _get_public_catalog_queryset().filter(pk=listing.pk).exists():
+            raise ValidationError({"listing": "Only currently available public listings can be planned."})
+
+        serializer.save()
 
 
 class EventServiceViewSet(viewsets.ModelViewSet):
@@ -3879,6 +3924,7 @@ def mpesa_simulate_payment(request):
     user_email = (getattr(request.user, 'email', '') or '').strip().casefold()
     is_allowed_test_account = (
         settings.DEBUG
+        or settings.MPESA_SIMULATION_ALLOW_ALL_USERS
         or user_email in settings.MPESA_SIMULATION_ALLOWED_EMAILS
     )
     if not settings.MPESA_SIMULATION_ENABLED or not is_allowed_test_account:

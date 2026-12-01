@@ -9,7 +9,6 @@ import {
   User as UserIcon,
   Search,
   Bell,
-  Heart,
   MessageSquare,
   Settings,
   ChevronRight,
@@ -48,10 +47,11 @@ interface CustomerDashboardProps {
   onCancelBooking: (id: number) => void;
   handleSelectVenueWithTracking: (venue: Venue, source?: string) => void;
   onBookVenue: (venue: Venue) => void;
+  onBookPlannedListing?: (venue: Venue, event: EventItem) => void;
   onLogout?: () => void;
   venues?: Venue[];
   services?: Venue[];
-  initialTab?: 'dashboard' | 'events' | 'services' | 'venues' | 'bookings' | 'reviews' | 'messages' | 'favorites' | 'profile' | 'settings';
+  initialTab?: 'dashboard' | 'events' | 'services' | 'venues' | 'bookings' | 'reviews' | 'messages' | 'profile' | 'settings';
   initialChatPartnerId?: number | null;
 }
 
@@ -62,6 +62,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   onCancelBooking: _onCancelBooking,
   handleSelectVenueWithTracking,
   onBookVenue,
+  onBookPlannedListing,
   onLogout,
   venues = [],
   services = [],
@@ -69,7 +70,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   initialChatPartnerId = null,
 }) => {
   const [activeTab, setActiveTab] = useState<
-    'dashboard' | 'events' | 'services' | 'venues' | 'bookings' | 'reviews' | 'messages' | 'favorites' | 'profile' | 'settings'
+    'dashboard' | 'events' | 'services' | 'venues' | 'bookings' | 'reviews' | 'messages' | 'profile' | 'settings'
   >(initialTab);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -242,6 +243,19 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
       toast.error('Failed to delete event.');
       return false;
     }
+  };
+
+  const handlePlannedListingRemoved = (eventId: number, plannedListingId: number) => {
+    setEvents((previousEvents) => previousEvents.map((event) => (
+      event.id === eventId
+        ? {
+          ...event,
+          planned_listings: (event.planned_listings || []).filter(
+            (plannedListing) => plannedListing.id !== plannedListingId
+          ),
+        }
+        : event
+    )));
   };
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -974,18 +988,6 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
           </button>
 
           <button
-            className={`customer-nav-item ${activeTab === 'favorites' ? 'active' : ''}`}
-            onClick={() => setActiveTab('favorites')}
-            aria-label="Favorites"
-            title="Favorites"
-          >
-            <div className="customer-nav-item-left">
-              <Heart size={18} />
-              <span>Favorites</span>
-            </div>
-          </button>
-
-          <button
             className={`customer-nav-item ${activeTab === 'profile' ? 'active' : ''}`}
             onClick={() => setActiveTab('profile')}
             aria-label="My Profile"
@@ -1045,7 +1047,6 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
             <Menu size={20} />
           </button>
           <div className="customer-search-box">
-            <Search size={18} color="#64748b" />
             <input
               type="text"
               placeholder="Search for venues, services, or events..."
@@ -1057,6 +1058,15 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                 }
               }}
             />
+            <button
+              type="button"
+              className="dashboard-search-submit"
+              onClick={handleSearch}
+              aria-label="Search venues, services, or events"
+              title="Search"
+            >
+              <Search size={18} />
+            </button>
           </div>
 
           <div className="customer-topbar-actions">
@@ -2240,6 +2250,9 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
             onCreateEvent={handleCreateEvent}
             onUpdateEvent={handleUpdateEvent}
             onDeleteEvent={handleDeleteEvent}
+            onPlannedListingRemoved={handlePlannedListingRemoved}
+            onSelectPlannedListing={handleSelectVenueWithTracking}
+            onBookPlannedListing={onBookPlannedListing}
             notificationTarget={notificationTarget}
             onNotificationTargetHandled={clearNotificationTarget}
             onNavigateTab={(tab) => {
@@ -2981,34 +2994,6 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
             </div>
           );
         })()}
-
-        {/* Favorites View */}
-        {activeTab === 'favorites' && (
-          <div className="customer-content-container">
-            <h2 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#0f172a', marginBottom: '6px' }}>
-              My Saved Favorites
-            </h2>
-            <p style={{ color: '#64748b', marginBottom: '24px' }}>
-              Venues and vendors you saved for your upcoming celebrations.
-            </p>
-
-            <div className="customer-card-box" style={{ textAlign: 'center', padding: '48px 24px' }}>
-              <Heart size={48} color="#94a3b8" style={{ marginBottom: '14px' }} />
-              <h3 style={{ fontSize: '1.15rem', fontWeight: 700, color: '#1e293b', marginBottom: '6px' }}>
-                No favorites saved yet
-              </h3>
-              <p style={{ color: '#64748b', fontSize: '0.88rem', maxWidth: '420px', margin: '0 auto 20px' }}>
-                Click the heart icon on any venue or vendor listing to save them here for quick access.
-              </p>
-              <button
-                className="customer-promo-btn"
-                onClick={() => setActiveTab('venues')}
-              >
-                Discover Spaces
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Profile View */}
         {activeTab === 'profile' && (

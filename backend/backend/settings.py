@@ -312,6 +312,9 @@ MPESA_SHORTCODE = os.getenv('MPESA_SHORTCODE', '174379')
 MPESA_PASSKEY = os.getenv('MPESA_PASSKEY', '')
 MPESA_CALLBACK_URL = os.getenv('MPESA_CALLBACK_URL', '')
 MPESA_SIMULATION_ENABLED = os.getenv('MPESA_SIMULATION_ENABLED', 'False').lower() == 'true'
+MPESA_SIMULATION_ALLOW_ALL_USERS = (
+    os.getenv('MPESA_SIMULATION_ALLOW_ALL_USERS', 'False').lower() == 'true'
+)
 MPESA_SIMULATION_ALLOWED_EMAILS = {
     email.strip().casefold()
     for email in os.getenv('MPESA_SIMULATION_ALLOWED_EMAILS', '').split(',')

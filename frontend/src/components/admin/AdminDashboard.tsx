@@ -1032,13 +1032,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <Menu size={20} />
           </button>
           <div className="admin-topbar-search">
-            <Search size={18} />
             <input
               type="search"
               placeholder="Search your venues, services, or listings..."
               value={searchQuery}
               onChange={(event) => onSearchChange?.(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  setVenueSearch(searchQuery.trim());
+                  setActiveTab('venues');
+                }
+              }}
             />
+            <button
+              type="button"
+              className="dashboard-search-submit"
+              onClick={() => {
+                setVenueSearch(searchQuery.trim());
+                setActiveTab('venues');
+              }}
+              aria-label="Search venues and services"
+              title="Search listings"
+            >
+              <Search size={18} />
+            </button>
           </div>
           <div className="admin-topbar-actions">
             <NotificationBell

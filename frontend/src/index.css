@@ -405,6 +405,33 @@ textarea:focus {
   overflow-wrap: anywhere;
 }
 
+.dashboard-search-submit {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 4px;
+  border: 0;
+  border-radius: 50%;
+  color: #0d8a73;
+  background: transparent;
+  cursor: pointer;
+}
+
+.dashboard-search-submit:hover:not(:disabled) {
+  color: #08715f;
+  background: rgba(13, 138, 115, 0.08);
+}
+
+.dashboard-search-submit:focus-visible {
+  outline: 2px solid #0d8a73;
+  outline-offset: 2px;
+}
+
+.dashboard-search-submit:disabled {
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
 .listing-detail-service-inclusions {
   padding: 16px 18px;
   border: 1px solid #e2e8f0;

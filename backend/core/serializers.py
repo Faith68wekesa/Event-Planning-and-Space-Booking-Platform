@@ -1,7 +1,7 @@
 ﻿from rest_framework import serializers
 # pyrefly: ignore[missing-import]
 from .models import (
-    User, VendorProfile, VenueOwnerProfile, Venue, Booking, Review, Message, Event, EventService,
+    User, VendorProfile, VenueOwnerProfile, Venue, Booking, Review, Message, Event, EventPlannedListing, EventService,
     PortfolioImage, Notification, CustomerReminderPreference, VerificationDocument, UserInteraction, Recommendation, FraudAlert, ProviderAvailabilitySetting,
     Payment,
 )
@@ -477,9 +477,19 @@ class EventServiceSerializer(serializers.ModelSerializer):
         return str(value).strip()
 
 
+class EventPlannedListingSerializer(serializers.ModelSerializer):
+    listing_details = VenueSerializer(source='listing', read_only=True)
+
+    class Meta:
+        model = EventPlannedListing
+        fields = ['id', 'event', 'listing', 'listing_details', 'created_at']
+        read_only_fields = ['id', 'created_at']
+
+
 class EventSerializer(serializers.ModelSerializer):
     owner_name = serializers.SerializerMethodField()
     services = EventServiceSerializer(many=True, read_only=True)
+    planned_listings = EventPlannedListingSerializer(many=True, read_only=True)
 
     def get_owner_name(self, obj):
         if obj.owner:
@@ -524,7 +534,8 @@ class EventSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'owner', 'owner_name', 'name', 'event_type', 'date',
             'start_time', 'end_time', 'location', 'expected_guest_count',
-            'budget', 'description', 'status', 'image_url', 'services', 'created_at', 'updated_at'
+            'budget', 'description', 'status', 'image_url', 'services',
+            'planned_listings', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'owner', 'created_at', 'updated_at']
 

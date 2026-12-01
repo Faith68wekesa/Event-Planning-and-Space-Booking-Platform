@@ -1,6 +1,6 @@
 import type {
   User, Venue, Vendor, VenueOwner, Booking, PortfolioImage, PlatformStats, FilterState, BookingStatus,
-  Review, Message, ConversationThread, EventItem, EventServiceItem, NotificationItem,
+  Review, Message, ConversationThread, EventItem, EventServiceItem, EventPlannedListing, NotificationItem,
   ReminderPreference, VerificationDocument, UserInteractionEvent, AdminAnalyticsData,
   VendorAnalyticsData, VenueOwnerAnalyticsData
 } from '../types';
@@ -1119,17 +1119,13 @@ export const ApiService = {
   },
 
   async getEvents(userId?: number): Promise<EventItem[]> {
-    try {
-      const url = userId ? `${API_BASE}/events/?user=${userId}` : `${API_BASE}/events/`;
-      const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
-        return Array.isArray(data) ? data : data.results || [];
-      }
-    } catch (e) {
-      console.error('Failed to fetch events:', e);
+    const url = userId ? `${API_BASE}/events/?user=${userId}` : `${API_BASE}/events/`;
+    const res = await fetch(url, { headers: getAuthHeaders() });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      throw new Error(formatApiError(data, `Failed to fetch events (${res.status}).`));
     }
-    return [];
+    return Array.isArray(data) ? data : data?.results || [];
   },
 
   async createEvent(eventData: Partial<EventItem> & { owner?: number }): Promise<{ success: boolean; data?: EventItem; error?: string }> {
@@ -1180,6 +1176,43 @@ export const ApiService = {
     } catch (e) {
       console.error('Failed to delete event:', e);
       return false;
+    }
+  },
+
+  async addEventPlanListing(eventId: number, listingId: number): Promise<{ success: boolean; data?: EventPlannedListing; error?: string }> {
+    try {
+      const res = await fetch(`${API_BASE}/event-planned-listings/`, {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ event: eventId, listing: listingId }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok) {
+        return { success: true, data };
+      }
+      return { success: false, error: formatApiError(data, 'Failed to add listing to your event plan.') };
+    } catch (error) {
+      console.error('Failed to add listing to event plan:', error);
+      return { success: false, error: error instanceof Error ? error.message : 'Network error adding listing to your event plan.' };
+    }
+  },
+
+  async removeEventPlanListing(id: number): Promise<{ success: boolean; error?: string }> {
+    try {
+      const userId = getApiCurrentUserId();
+      const query = userId ? `?user=${userId}` : '';
+      const res = await fetch(`${API_BASE}/event-planned-listings/${id}/${query}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
+      if (res.ok || res.status === 204) {
+        return { success: true };
+      }
+      const data = await res.json().catch(() => null);
+      return { success: false, error: formatApiError(data, `Failed to remove planned listing (${res.status}).`) };
+    } catch (error) {
+      console.error('Failed to remove planned listing:', error);
+      return { success: false, error: error instanceof Error ? error.message : 'Network error removing planned listing.' };
     }
   },
 

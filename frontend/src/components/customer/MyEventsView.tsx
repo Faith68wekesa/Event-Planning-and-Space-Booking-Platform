@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import type { EventItem, EventServiceItem } from '../../types';
+import type { EventItem, EventServiceItem, EventPlannedListing, Venue } from '../../types';
 import { ApiService } from '../../services/api';
+import { cleanImageUrl } from '../../utils/imageUtils';
 import {
   Calendar,
   MapPin,
@@ -36,6 +37,9 @@ interface MyEventsViewProps {
   onCreateEvent: (data: Partial<EventItem>) => Promise<boolean>;
   onUpdateEvent: (id: number, data: Partial<EventItem>) => Promise<boolean>;
   onDeleteEvent: (id: number) => Promise<boolean>;
+  onPlannedListingRemoved?: (eventId: number, plannedListingId: number) => void;
+  onSelectPlannedListing?: (listing: Venue, source?: string) => void;
+  onBookPlannedListing?: (listing: Venue, event: EventItem) => void;
   onNotificationTargetHandled?: (notificationId: number) => void;
   onNavigateTab?: (tab: string) => void;
 }
@@ -49,6 +53,9 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
   onCreateEvent,
   onUpdateEvent,
   onDeleteEvent,
+  onPlannedListingRemoved,
+  onSelectPlannedListing,
+  onBookPlannedListing,
   onNotificationTargetHandled,
   onNavigateTab,
 }) => {
@@ -195,6 +202,7 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
   const [newServiceDueDate, setNewServiceDueDate] = useState('');
   const [taskFilter, setTaskFilter] = useState<'all' | 'completed' | 'pending' | 'overdue'>('all');
   const [focusedTaskId, setFocusedTaskId] = useState<number | null>(null);
+  const [removingPlannedListingId, setRemovingPlannedListingId] = useState<number | null>(null);
 
   useEffect(() => {
     if (!notificationTarget) return;
@@ -269,6 +277,8 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
   };
 
   // Filter & sort logic
+  const now = new Date();
+  const todayDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const filteredEvents = events.filter((ev) => {
     const matchesSearch =
       ev.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -276,8 +286,12 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
       (ev.description || '').toLowerCase().includes(searchQuery.toLowerCase());
 
     const matchesType = selectedType === 'All' || ev.event_type.toLowerCase() === selectedType.toLowerCase();
+    const matchesDate =
+      selectedDateFilter === 'All' ||
+      (selectedDateFilter === 'upcoming' && ev.date >= todayDate) ||
+      (selectedDateFilter === 'past' && ev.date < todayDate);
 
-    return matchesSearch && matchesType;
+    return matchesSearch && matchesType && matchesDate;
   }).sort((a, b) => {
     if (sortBy === 'newest') {
       return new Date(b.created_at || b.date).getTime() - new Date(a.created_at || a.date).getTime();
@@ -466,6 +480,154 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
                 </div>
               </div>
             </div>
+
+            <section
+              aria-label="Planned venues and services"
+              style={{
+                background: '#ffffff',
+                borderRadius: '16px',
+                border: '1px solid #e2e8f0',
+                padding: '24px',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.02)',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
+                <div>
+                  <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', margin: '0 0 4px' }}>
+                    Planned Venues &amp; Services
+                  </h3>
+                  <p style={{ margin: 0, color: '#64748b', fontSize: '0.86rem' }}>
+                    Saved for this event only. Nothing here is booked yet.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.('venues')}
+                  style={{
+                    padding: '8px 14px',
+                    borderRadius: '8px',
+                    background: '#e6f7f3',
+                    border: '1px solid #b7e5dc',
+                    color: '#0d8a73',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Browse listings
+                </button>
+              </div>
+
+              {ev.planned_listings?.length ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  {ev.planned_listings.map((plannedListing: EventPlannedListing) => {
+                    const listing = plannedListing.listing_details;
+                    const imageUrl = cleanImageUrl(listing.image_url);
+                    const isService = listing.listing_type === 'SERVICE';
+                    const canBook = listing.approval_status === 'APPROVED'
+                      && listing.is_available
+                      && Number(listing.capacity) > 0;
+
+                    return (
+                      <article
+                        key={plannedListing.id}
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: '96px minmax(0, 1fr) auto',
+                          gap: '14px',
+                          alignItems: 'center',
+                          padding: '12px',
+                          border: '1px solid #e2e8f0',
+                          borderRadius: '12px',
+                          background: '#fbfdfe',
+                        }}
+                      >
+                        {imageUrl ? (
+                          <img
+                            src={imageUrl}
+                            alt={listing.title}
+                            style={{ width: '96px', height: '76px', objectFit: 'cover', borderRadius: '8px' }}
+                          />
+                        ) : (
+                          <div style={{ width: '96px', height: '76px', display: 'grid', placeItems: 'center', borderRadius: '8px', color: '#0d8a73', background: '#e6f7f3' }}>
+                            <Calendar size={24} />
+                          </div>
+                        )}
+                        <div style={{ minWidth: 0 }}>
+                          <span style={{ color: '#0d8a73', fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase' }}>
+                            {isService ? 'Service' : 'Venue'} · {listing.category_display || listing.category}
+                          </span>
+                          <h4 style={{ margin: '3px 0', color: '#0f172a', fontSize: '0.98rem', fontWeight: 800 }}>
+                            {listing.title}
+                          </h4>
+                          <p style={{ margin: 0, color: '#64748b', fontSize: '0.82rem' }}>
+                            {listing.location} · KSh {Number(listing.price_per_day || 0).toLocaleString()} {isService ? 'per event' : 'per day'}
+                          </p>
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '8px' }}>
+                          <button
+                            type="button"
+                            onClick={() => onSelectPlannedListing?.(listing, 'event_plan')}
+                            style={{ padding: '8px 11px', border: '1px solid #cbd5e1', borderRadius: '8px', color: '#334155', background: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                          >
+                            View
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!canBook || !onBookPlannedListing}
+                            onClick={() => onBookPlannedListing?.(listing, ev)}
+                            title={!canBook ? 'This listing is not currently bookable.' : 'Start a booking request'}
+                            style={{
+                              padding: '8px 11px',
+                              border: 0,
+                              borderRadius: '8px',
+                              color: '#fff',
+                              background: canBook ? '#0d8a73' : '#94a3b8',
+                              fontWeight: 700,
+                              cursor: canBook ? 'pointer' : 'not-allowed',
+                            }}
+                          >
+                            Book
+                          </button>
+                          <button
+                            type="button"
+                            disabled={removingPlannedListingId === plannedListing.id}
+                            onClick={async () => {
+                              setRemovingPlannedListingId(plannedListing.id);
+                              const result = await ApiService.removeEventPlanListing(plannedListing.id);
+                              setRemovingPlannedListingId(null);
+                              if (!result.success) {
+                                toast.error(result.error || 'Could not remove this listing from your plan.');
+                                return;
+                              }
+                              setSelectedEventDetails((current) => current
+                                ? {
+                                  ...current,
+                                  planned_listings: (current.planned_listings || []).filter(
+                                    (item) => item.id !== plannedListing.id
+                                  ),
+                                }
+                                : current);
+                              onPlannedListingRemoved?.(ev.id, plannedListing.id);
+                              toast.success('Removed from your event plan.');
+                            }}
+                            style={{ padding: '8px 10px', border: '1px solid #fecaca', borderRadius: '8px', color: '#b91c1c', background: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div style={{ padding: '24px', textAlign: 'center', border: '1px dashed #cbd5e1', borderRadius: '12px', background: '#f8fafc' }}>
+                  <p style={{ margin: '0 0 6px', color: '#334155', fontWeight: 700 }}>Nothing planned here yet.</p>
+                  <p style={{ margin: 0, color: '#64748b', fontSize: '0.86rem' }}>
+                    Browse a venue or service and choose “Add to Event Plan”. It will not send a booking request.
+                  </p>
+                </div>
+              )}
+            </section>
 
             {/* Checklist Progress Overview Card (Step 2 in Module 6) */}
             {(() => {
@@ -1721,7 +1883,7 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
             No Events Found
           </h3>
           <p style={{ color: '#64748b', fontSize: '0.9rem', maxWidth: '380px', margin: '0 auto 20px' }}>
-            {searchQuery || selectedType !== 'All'
+            {searchQuery || selectedType !== 'All' || selectedDateFilter !== 'All'
               ? 'No events match your search criteria. Try adjusting your filters.'
               : 'You have not created any events yet. Click below to start planning your first event.'}
           </p>

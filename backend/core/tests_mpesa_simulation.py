@@ -127,6 +127,19 @@ class MpesaSimulationTests(TestCase):
         self.assertEqual(payment.status, 'SUCCESS')
         self.assertTrue(payment.is_simulated)
 
+    @override_settings(DEBUG=False, MPESA_SIMULATION_ALLOW_ALL_USERS=True)
+    def test_demo_mode_allows_all_authenticated_customers_when_debug_is_off(self):
+        response = self.client.post(
+            self.url,
+            {'bookingId': self.booking.id},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        payment = Payment.objects.get(booking=self.booking)
+        self.assertEqual(payment.status, 'SUCCESS')
+        self.assertTrue(payment.is_simulated)
+
     def test_simulation_does_not_duplicate_a_successful_payment(self):
         Payment.objects.create(
             booking=self.booking,

@@ -385,6 +385,21 @@ class Event(models.Model):
         return f"{self.name} ({self.event_type}) - {self.owner.username}"
 
 
+class EventPlannedListing(models.Model):
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name='planned_listings')
+    listing = models.ForeignKey(Venue, on_delete=models.CASCADE, related_name='event_plans')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at']
+        constraints = [
+            models.UniqueConstraint(fields=['event', 'listing'], name='unique_event_planned_listing')
+        ]
+
+    def __str__(self):
+        return f"{self.listing.title} planned for {self.event.name}"
+
+
 class EventService(models.Model):
     event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name='services')
     name = models.CharField(max_length=200)

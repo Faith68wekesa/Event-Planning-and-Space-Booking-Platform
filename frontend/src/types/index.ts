@@ -157,6 +157,14 @@ export interface Venue {
   updated_at?: string;
 }
 
+export interface EventPlannedListing {
+  id: number;
+  event: number;
+  listing: number;
+  listing_details: Venue;
+  created_at?: string;
+}
+
 export interface PortfolioImage {
   id: number;
   venue: number;
@@ -337,6 +345,7 @@ export interface EventItem {
   status?: EventStatus;
   image_url?: string | null;
   services?: EventServiceItem[];
+  planned_listings?: EventPlannedListing[];
   created_at?: string;
   updated_at?: string;
 }

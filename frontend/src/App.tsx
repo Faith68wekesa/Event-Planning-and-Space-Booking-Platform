@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import type { UserRole, Venue, Vendor, VenueOwner, Booking, PlatformStats, FilterState } from './types';
+import type { UserRole, Venue, Vendor, VenueOwner, Booking, PlatformStats, FilterState, EventItem } from './types';
 import { ApiService, setApiCurrentUserId, setApiAuthToken } from './services/api.ts';
 import type { ListingDateAvailability } from './services/api.ts';
 import { LandingPage } from './components/marketplace/LandingPage.tsx';
@@ -154,6 +154,7 @@ export const App: React.FC = () => {
   const [customerChatPartnerId, setCustomerChatPartnerId] = useState<number | null>(null);
   const [bookingTargetVenue, setBookingTargetVenue] = useState<Venue | null>(null);
   const [bookingTargetDate, setBookingTargetDate] = useState('');
+  const [bookingContextEvent, setBookingContextEvent] = useState<EventItem | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [isAdminAuthModal, setIsAdminAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
@@ -162,12 +163,19 @@ export const App: React.FC = () => {
   const handleInterceptBook = (target: Venue, eventDate = filters.event_date) => {
     setBookingTargetVenue(target);
     setBookingTargetDate(eventDate);
+    setBookingContextEvent(null);
 
     if (!currentUser) {
       setIsAdminAuthModal(false);
       setAuthMode('login');
       setShowAuthModal(true);
     }
+  };
+
+  const handleBookPlannedListing = (target: Venue, event: EventItem) => {
+    setBookingTargetVenue(target);
+    setBookingTargetDate(event.date);
+    setBookingContextEvent(event);
   };
 
   const handleBookFromVenueModal = (target: Venue, eventDate?: string) => {
@@ -186,15 +194,41 @@ export const App: React.FC = () => {
     setAvailabilityByListingId({});
     setAvailabilityLoading(shouldLoadAvailability);
 
-    const fetchedVenues = await ApiService.getVenues(filters);
+    const fetchedListings = await ApiService.getVenues({
+      ...filters,
+      category: 'ALL',
+      min_capacity: 0,
+    });
     const fetchedVendors = await ApiService.getVendors(filters);
     const fetchedStats = await ApiService.getStats();
 
+    const isVenueCatalog = activeTab === 'venues';
+    const isServiceCatalog = activeTab === 'services' || activeTab === 'vendors';
+    const selectedCategory = isVenueCatalog
+      ? SERVICE_CATEGORY_CODES.has(filters.category) ? 'ALL' : filters.category
+      : isServiceCatalog
+        ? VENUE_CATEGORY_CODES.has(filters.category) ? 'ALL' : filters.category
+        : 'ALL';
+    const matchesSelectedCategory = (listing: Venue) =>
+      selectedCategory === 'ALL' || listing.category === selectedCategory;
+    const fetchedVenues = fetchedListings.filter(
+      (listing) =>
+        listing.listing_type === 'VENUE' &&
+        matchesSelectedCategory(listing) &&
+        (!isVenueCatalog || Number(listing.capacity) >= filters.min_capacity)
+    );
+    const fetchedServices = fetchedListings.filter(
+      (listing) =>
+        listing.listing_type === 'SERVICE' &&
+        matchesSelectedCategory(listing)
+    );
+    const listingsForAvailability = isServiceCatalog ? fetchedServices : fetchedVenues;
+
     let fetchedAvailability: Record<number, ListingDateAvailability> = {};
-    if (shouldLoadAvailability && fetchedVenues.length > 0) {
+    if (shouldLoadAvailability && listingsForAvailability.length > 0) {
       try {
         fetchedAvailability = await ApiService.getVenueDateAvailabilityBulk(
-          fetchedVenues.map((listing) => listing.id),
+          listingsForAvailability.map((listing) => listing.id),
           filters.event_date
         );
       } catch (error) {
@@ -204,13 +238,8 @@ export const App: React.FC = () => {
     }
 
     if (requestId !== availabilityRequestId.current) return;
-    setVenues(fetchedVenues.filter(
-      (listing) => listing.listing_type === 'VENUE'
-    ));
-
-    setServices(fetchedVenues.filter(
-      (listing) => listing.listing_type === 'SERVICE'
-    ));
+    setVenues(fetchedVenues);
+    setServices(fetchedServices);
 
     setVendors(fetchedVendors);
     setStats(fetchedStats);
@@ -613,6 +642,7 @@ export const App: React.FC = () => {
                   onCancelBooking={handleCancelBooking}
                   handleSelectVenueWithTracking={handleSelectVenueWithTracking}
                   onBookVenue={handleInterceptBook}
+                  onBookPlannedListing={handleBookPlannedListing}
                   venues={venues}
                   services={services}
                   onLogout={handleLogout}
@@ -664,6 +694,10 @@ export const App: React.FC = () => {
             availabilityDate={filters.event_date}
             dateAvailability={availabilityByListingId[selectedVenue.id]}
             availabilityLoading={availabilityLoading}
+            onNavigateToEvents={() => {
+              setSelectedVenue(null);
+              setActiveTab('my-events');
+            }}
             onMessage={(target) => {
               setSelectedVenue(null);
               if (target?.recipientId) {
@@ -679,9 +713,11 @@ export const App: React.FC = () => {
             venue={bookingTargetVenue}
             currentUser={currentUser}
             initialEventDate={bookingTargetDate || filters.event_date}
+            initialEvent={bookingContextEvent}
             onClose={() => {
               setBookingTargetVenue(null);
               setBookingTargetDate('');
+              setBookingContextEvent(null);
             }}
             onSuccess={handleBookSuccess}
           />

@@ -269,7 +269,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
               <input
                 type="text"
                 required
-                placeholder="e.g. Nairobi, Kenya"
+                placeholder="Nyeri County"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
                 style={{

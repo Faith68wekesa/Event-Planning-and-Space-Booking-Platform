@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import type { Venue, Review } from '../../types';
-import { X, ShieldCheck, MapPin, Users, Star, CheckCircle2, ArrowRight, MessageCircle, Sparkles, UserCheck, Calendar, AlertCircle, ImageOff, ChevronLeft, ChevronRight, Images } from 'lucide-react';
+import type { Venue, Review, EventItem } from '../../types';
+import { X, ShieldCheck, MapPin, Star, CheckCircle2, ArrowRight, MessageCircle, Sparkles, UserCheck, Calendar, CalendarPlus, AlertCircle, ImageOff, ChevronLeft, ChevronRight, Images } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cleanImageUrl } from '../../utils/imageUtils';
 import { parseServiceDescription, splitServiceList } from '../../utils/serviceDescription';
@@ -15,6 +15,7 @@ interface VenueModalProps {
   availabilityDate?: string;
   dateAvailability?: ListingDateAvailability;
   availabilityLoading?: boolean;
+  onNavigateToEvents?: () => void;
   onMessage?: (target: { recipientId?: number; name: string; venueId?: number }) => void;
 }
 
@@ -33,6 +34,7 @@ export const VenueModal: React.FC<VenueModalProps> = ({
   availabilityDate = '',
   dateAvailability,
   availabilityLoading = false,
+  onNavigateToEvents,
   onMessage,
 }) => {
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -41,6 +43,11 @@ export const VenueModal: React.FC<VenueModalProps> = ({
   const [directMessageText, setDirectMessageText] = useState<string>('');
   const [sendingDirectMsg, setSendingDirectMsg] = useState<boolean>(false);
   const [portfolioGalleryIndex, setPortfolioGalleryIndex] = useState<number | null>(null);
+  const [showPlanPicker, setShowPlanPicker] = useState(false);
+  const [planEvents, setPlanEvents] = useState<EventItem[]>([]);
+  const [loadingPlanEvents, setLoadingPlanEvents] = useState(false);
+  const [planEventsError, setPlanEventsError] = useState<string | null>(null);
+  const [addingToPlanEventId, setAddingToPlanEventId] = useState<number | null>(null);
   const portfolioImages = (venue.portfolio || [])
     .map(image => ({ ...image, safeUrl: cleanImageUrl(image.image_url) }))
     .filter(image => Boolean(image.safeUrl));
@@ -174,6 +181,36 @@ export const VenueModal: React.FC<VenueModalProps> = ({
   ];
   const serviceInclusions = splitServiceList(serviceDetails?.inclusions || '');
   const serviceEquipment = splitServiceList(serviceDetails?.equipment || '');
+  const venueFacts = [
+    { label: 'Venue Type', value: venue.category_display || venue.category || 'Event venue' },
+    { label: 'Max Guests', value: hasGuestCapacity ? `${venue.capacity} Guests` : 'Not specified' },
+    { label: 'Rental Options', value: venue.price_per_hour ? 'Hourly & full day' : 'Full day' },
+    { label: 'Availability', value: venue.is_available ? 'Open for bookings' : 'Currently unavailable' },
+    {
+      label: 'Pricing',
+      value: venue.price_per_hour
+        ? `KES ${venue.price_per_day.toLocaleString()} / day · KES ${venue.price_per_hour.toLocaleString()} / hr`
+        : `KES ${venue.price_per_day.toLocaleString()} / day`,
+    },
+  ];
+
+  const handleOpenPlanPicker = async () => {
+    if (!currentUser?.id) {
+      toast.error('Please sign in to add listings to an event plan.');
+      return;
+    }
+
+    setShowPlanPicker(true);
+    setLoadingPlanEvents(true);
+    setPlanEventsError(null);
+    try {
+      setPlanEvents(await ApiService.getEvents(Number(currentUser.id)));
+    } catch (error) {
+      setPlanEventsError(error instanceof Error ? error.message : 'Could not load your events.');
+    } finally {
+      setLoadingPlanEvents(false);
+    }
+  };
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -265,41 +302,6 @@ export const VenueModal: React.FC<VenueModalProps> = ({
             </div>
           </div>
 
-          {!isService && <div className="listing-detail-facts" style={{
-            display: 'flex',
-            gap: '16px',
-            background: '#f8fafc',
-            border: '1px solid #e2e8f0',
-            borderRadius: '12px',
-            padding: '16px',
-            marginBottom: '24px',
-            flexWrap: 'wrap'
-          }}>
-            <div style={{ flex: 1, minWidth: '130px' }}>
-              <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block' }}>Maximum Guests</span>
-              <span style={{ fontWeight: 700, fontSize: '1.05rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
-                <Users size={16} color={hasGuestCapacity ? '#059669' : '#b45309'} />
-                {hasGuestCapacity ? `${venue.capacity} guests` : 'Not provided'}
-              </span>
-            </div>
-
-            <div style={{ flex: 1, minWidth: '130px' }}>
-              <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block' }}>Customer Rating</span>
-              <span style={{ fontWeight: 700, fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px', color: displayCount > 0 ? '#d97706' : '#64748b' }}>
-                <Star size={16} fill="#fbbf24" stroke={displayCount > 0 ? '#d97706' : '#94a3b8'} /> {displayRating} / 5.0 ({displayCount} {displayCount === 1 ? 'review' : 'reviews'})
-              </span>
-            </div>
-
-            <div style={{ flex: 1, minWidth: '130px' }}>
-              <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block' }}>{isService ? 'Provider' : 'Hourly Option'}</span>
-              <span style={{ fontWeight: 700, fontSize: '1.05rem', color: '#0f172a', marginTop: '2px' }}>
-                {isService
-                  ? (venue.vendor_name || venue.owner_name || 'Verified Provider')
-                  : (venue.price_per_hour ? `KES ${venue.price_per_hour.toLocaleString()} / hr` : 'Full Day Only')}
-              </span>
-            </div>
-          </div>}
-
           <section aria-label="Listing portfolio" style={{ margin: '0 0 20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '10px' }}>
               <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px', color: '#0f172a', fontSize: '1.1rem', fontWeight: 800 }}>
@@ -388,10 +390,34 @@ export const VenueModal: React.FC<VenueModalProps> = ({
               </section>
             </section>
           ) : !isService ? (
-            <div style={{ marginBottom: '12px' }}>
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', marginBottom: '8px' }}>About this Venue</h3>
-              <p style={{ color: '#475569', lineHeight: 1.6 }}>{venue.description || 'Verified event space equipped with full infrastructure, convenient accessibility, and professional management.'}</p>
-            </div>
+            <section className="listing-detail-service" aria-label="Venue information">
+              <div className="listing-detail-service-about">
+                <h3>About this Venue</h3>
+                <p>{venue.description || 'Venue details have not been provided yet.'}</p>
+              </div>
+
+              <div className="listing-detail-service-facts" aria-label="Venue details">
+                {venueFacts.map(fact => (
+                  <div className="listing-detail-service-fact" key={fact.label}>
+                    <span>{fact.label}</span>
+                    <strong>{fact.value}</strong>
+                  </div>
+                ))}
+              </div>
+
+              <section className="listing-detail-service-inclusions" aria-labelledby="venue-amenities-title">
+                <h3 id="venue-amenities-title">Included Features &amp; Amenities</h3>
+                {venue.amenities && venue.amenities.length > 0 ? (
+                  <ul>
+                    {venue.amenities.map((item, index) => (
+                      <li key={`${item}-${index}`}><CheckCircle2 size={16} />{item}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>Amenities have not been provided yet.</p>
+                )}
+              </section>
+            </section>
           ) : (
             <div style={{ marginBottom: '12px' }}>
               <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', marginBottom: '8px' }}>About this Service</h3>
@@ -536,30 +562,32 @@ export const VenueModal: React.FC<VenueModalProps> = ({
             )}
           </div>
 
-          <details className="listing-detail-section">
-            <summary><Sparkles size={18} /> Included Features & Amenities</summary>
-            <div className="listing-detail-section-content" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '10px' }}>
-              {venue.amenities && venue.amenities.length > 0 ? (
-                venue.amenities.map((item, idx) => (
-                  <div key={idx} style={{
-                    background: '#f8fafc',
-                    border: '1px solid #e2e8f0',
-                    padding: '10px 14px',
-                    borderRadius: '10px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    fontSize: '0.9rem',
-                    color: '#1e293b'
-                  }}>
-                    <CheckCircle2 size={16} color="#0d8a73" /> {item}
-                  </div>
-                ))
-              ) : (
-                <p style={{ color: '#64748b', fontSize: '0.9rem' }}>Standard event amenities included.</p>
-              )}
-            </div>
-          </details>
+          {isService && (
+            <details className="listing-detail-section">
+              <summary><Sparkles size={18} /> Included Features & Amenities</summary>
+              <div className="listing-detail-section-content" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '10px' }}>
+                {venue.amenities && venue.amenities.length > 0 ? (
+                  venue.amenities.map((item, idx) => (
+                    <div key={idx} style={{
+                      background: '#f8fafc',
+                      border: '1px solid #e2e8f0',
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      fontSize: '0.9rem',
+                      color: '#1e293b'
+                    }}>
+                      <CheckCircle2 size={16} color="#0d8a73" /> {item}
+                    </div>
+                  ))
+                ) : (
+                  <p style={{ color: '#64748b', fontSize: '0.9rem' }}>Standard event amenities included.</p>
+                )}
+              </div>
+            </details>
+          )}
 
           {/* Customer Reviews Section */}
           <div className="listing-detail-reviews" style={{ marginBottom: '12px', borderTop: '1px solid #e2e8f0', paddingTop: '12px' }}>
@@ -660,6 +688,13 @@ export const VenueModal: React.FC<VenueModalProps> = ({
           <div style={{ display: 'flex', gap: '12px' }}>
             <button
               className="btn-secondary"
+              onClick={handleOpenPlanPicker}
+              style={{ padding: '10px 16px', fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '8px' }}
+            >
+              <CalendarPlus size={18} /> Add to Event Plan
+            </button>
+            <button
+              className="btn-secondary"
               onClick={() => {
                 if (!currentUser) {
                   toast.error('Please sign in to message this host.');
@@ -758,6 +793,118 @@ export const VenueModal: React.FC<VenueModalProps> = ({
                   </div>
                 )}
               </div>
+            </div>
+          </div>
+        )}
+
+        {showPlanPicker && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="event-plan-picker-title"
+            onClick={() => setShowPlanPicker(false)}
+            style={{ position: 'fixed', inset: 0, zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', background: 'rgba(15, 23, 42, 0.62)' }}
+          >
+            <div
+              onClick={(event) => event.stopPropagation()}
+              style={{ width: 'min(100%, 520px)', maxHeight: '80vh', overflow: 'auto', padding: '22px', borderRadius: '16px', background: '#fff', boxShadow: '0 24px 60px rgba(15, 23, 42, 0.25)' }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '8px' }}>
+                <div>
+                  <h3 id="event-plan-picker-title" style={{ margin: 0, color: '#0f172a', fontSize: '1.15rem', fontWeight: 800 }}>
+                    Add to an Event Plan
+                  </h3>
+                  <p style={{ margin: '6px 0 0', color: '#64748b', fontSize: '0.88rem', lineHeight: 1.5 }}>
+                    Save <strong>{venue.title}</strong> to an event. This will not create a booking.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close event plan picker"
+                  onClick={() => setShowPlanPicker(false)}
+                  style={{ border: 0, background: 'transparent', color: '#64748b', cursor: 'pointer' }}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              {loadingPlanEvents ? (
+                <p role="status" style={{ padding: '20px 0', textAlign: 'center', color: '#64748b' }}>Loading your events…</p>
+              ) : planEventsError ? (
+                <div role="alert" style={{ marginTop: '16px', padding: '14px', borderRadius: '10px', color: '#991b1b', background: '#fef2f2' }}>
+                  {planEventsError}
+                </div>
+              ) : planEvents.length === 0 ? (
+                <div style={{ marginTop: '16px', padding: '20px', border: '1px dashed #cbd5e1', borderRadius: '12px', textAlign: 'center', background: '#f8fafc' }}>
+                  <p style={{ margin: '0 0 12px', color: '#475569' }}>Create an event first, then you can save this listing to its plan.</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPlanPicker(false);
+                      onNavigateToEvents?.();
+                    }}
+                    style={{ padding: '9px 14px', border: 0, borderRadius: '8px', color: '#fff', background: '#0d8a73', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Go to My Events
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gap: '10px', marginTop: '16px' }}>
+                  {planEvents.map((event) => {
+                    const alreadyPlanned = event.planned_listings?.some(
+                      (item) => item.listing === venue.id
+                    ) || false;
+                    const isAdding = addingToPlanEventId === event.id;
+
+                    return (
+                      <div key={event.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '12px', border: '1px solid #e2e8f0', borderRadius: '10px' }}>
+                        <div style={{ minWidth: 0 }}>
+                          <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#0f172a' }}>
+                            {event.name}
+                          </strong>
+                          <span style={{ color: '#64748b', fontSize: '0.82rem' }}>
+                            {event.event_type} · {event.date}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={alreadyPlanned || isAdding}
+                          onClick={async () => {
+                            setAddingToPlanEventId(event.id);
+                            const result = await ApiService.addEventPlanListing(event.id, venue.id);
+                            setAddingToPlanEventId(null);
+                            if (!result.success || !result.data) {
+                              toast.error(result.error || 'Could not add this listing to your plan.');
+                              return;
+                            }
+                            setPlanEvents((currentEvents) => currentEvents.map((currentEvent) => (
+                              currentEvent.id === event.id
+                                ? {
+                                  ...currentEvent,
+                                  planned_listings: [...(currentEvent.planned_listings || []), result.data!],
+                                }
+                                : currentEvent
+                            )));
+                            toast.success(`Added to ${event.name}. No booking was made.`);
+                          }}
+                          style={{
+                            flex: '0 0 auto',
+                            padding: '8px 12px',
+                            border: 0,
+                            borderRadius: '8px',
+                            color: alreadyPlanned ? '#475569' : '#fff',
+                            background: alreadyPlanned ? '#e2e8f0' : isAdding ? '#94a3b8' : '#0d8a73',
+                            fontWeight: 700,
+                            cursor: alreadyPlanned || isAdding ? 'not-allowed' : 'pointer',
+                          }}
+                        >
+                          {alreadyPlanned ? 'Already added' : isAdding ? 'Saving…' : 'Add to plan'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}

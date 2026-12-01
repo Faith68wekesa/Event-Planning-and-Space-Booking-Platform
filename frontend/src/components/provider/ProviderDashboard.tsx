@@ -1065,7 +1065,6 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
             <Menu size={20} />
           </button>
           <div className="vendor-search-box">
-            <Search size={18} />
             <input
               type="search"
               placeholder="Search your venues, services, or listings..."
@@ -1077,6 +1076,20 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
                 }
               }}
             />
+            <button
+              type="button"
+              className="dashboard-search-submit"
+              onClick={() => {
+                if (activeTab !== 'create_listing') {
+                  setActiveTab('listings');
+                }
+              }}
+              aria-label="Search your listings"
+              title="Search listings"
+              disabled={activeTab === 'create_listing'}
+            >
+              <Search size={18} />
+            </button>
           </div>
 
           <div className="vendor-app-topbar-actions">
