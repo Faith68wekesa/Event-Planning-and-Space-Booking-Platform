@@ -1374,7 +1374,6 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
             padding: '10px 14px',
           }}
         >
-          <Search size={18} color="#94a3b8" />
           <input
             type="text"
             placeholder="Search your events..."
@@ -1384,11 +1383,13 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
               border: 'none',
               background: 'transparent',
               outline: 'none',
-              width: '100%',
+              flex: 1,
+              minWidth: 0,
               fontSize: '0.9rem',
               color: '#0f172a',
             }}
           />
+          <Search size={18} color="#0d8a73" />
         </div>
 
         {/* Event Type */}
