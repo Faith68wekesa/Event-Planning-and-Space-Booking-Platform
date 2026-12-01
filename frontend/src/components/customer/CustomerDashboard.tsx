@@ -30,7 +30,9 @@ import {
   ImageOff,
   Pencil,
   Trash2,
-  Smartphone // <-- Added for M-Pesa
+  Smartphone, // <-- Added for M-Pesa
+  ThumbsUp,
+  ThumbsDown,
 } from 'lucide-react';
 import { ApiService } from '../../services/api';
 import toast from 'react-hot-toast';
@@ -101,9 +103,16 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
     is_cold_start: boolean;
     recommendation_type: string;
   };
+  type RecommendationFeedbackValue = 'RELEVANT' | 'NOT_RELEVANT';
 
   const [recommendedVenues, setRecommendedVenues] = useState<RecommendedVenue[]>([]);
   const [recommendedServices, setRecommendedServices] = useState<RecommendedService[]>([]);
+  const [recommendationFeedback, setRecommendationFeedback] = useState<
+    Record<string, RecommendationFeedbackValue>
+  >({});
+  const [savingRecommendationFeedback, setSavingRecommendationFeedback] = useState<
+    Record<string, boolean>
+  >({});
   const [isLoadingRecommendations, setIsLoadingRecommendations] = useState(false);
   const [recommendationsError, setRecommendationsError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
@@ -153,6 +162,104 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
       setIsLoadingRecommendations(false);
     }
   }, [currentUser?.id]);
+
+  const submitRecommendationFeedback = async (
+    listing: RecommendedVenue | RecommendedService,
+    listingType: 'VENUE' | 'SERVICE',
+    feedback: RecommendationFeedbackValue,
+  ) => {
+    const key = `${listingType}:${listing.id}`;
+    setSavingRecommendationFeedback((current) => ({ ...current, [key]: true }));
+
+    try {
+      const saved = await ApiService.trackInteraction({
+        event_type: 'RECOMMENDATION_FEEDBACK',
+        venue: listing.id,
+        category: listing.category,
+        search_query: lastSearchQuery,
+        source: 'CUSTOMER_RECOMMENDATION',
+        metadata: { feedback },
+      });
+
+      if (!saved) {
+        toast.error('Could not save your recommendation feedback. Please try again.');
+        return;
+      }
+
+      setRecommendationFeedback((current) => ({ ...current, [key]: feedback }));
+      toast.success('Thanks, your feedback will help improve recommendations.');
+    } finally {
+      setSavingRecommendationFeedback((current) => ({ ...current, [key]: false }));
+    }
+  };
+
+  const renderRecommendationFeedback = (
+    listing: RecommendedVenue | RecommendedService,
+    listingType: 'VENUE' | 'SERVICE',
+  ) => {
+    const key = `${listingType}:${listing.id}`;
+    const selectedFeedback = recommendationFeedback[key];
+    const isSaving = Boolean(savingRecommendationFeedback[key]);
+
+    return (
+      <div style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: '8px',
+        flexWrap: 'wrap',
+        marginTop: '10px',
+      }}>
+        <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
+          Was this recommendation relevant?
+        </span>
+        <div role="group" aria-label="Recommendation relevance feedback" style={{ display: 'flex', gap: '6px' }}>
+          <button
+            type="button"
+            title="Relevant"
+            aria-label="Mark recommendation relevant"
+            aria-pressed={selectedFeedback === 'RELEVANT'}
+            disabled={isSaving}
+            onClick={() => void submitRecommendationFeedback(listing, listingType, 'RELEVANT')}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: '6px 8px',
+              borderRadius: '7px',
+              border: `1px solid ${selectedFeedback === 'RELEVANT' ? '#86efac' : '#cbd5e1'}`,
+              background: selectedFeedback === 'RELEVANT' ? '#dcfce7' : '#ffffff',
+              color: selectedFeedback === 'RELEVANT' ? '#15803d' : '#64748b',
+              cursor: isSaving ? 'wait' : 'pointer',
+            }}
+          >
+            <ThumbsUp size={14} /> Relevant
+          </button>
+          <button
+            type="button"
+            title="Not relevant"
+            aria-label="Mark recommendation not relevant"
+            aria-pressed={selectedFeedback === 'NOT_RELEVANT'}
+            disabled={isSaving}
+            onClick={() => void submitRecommendationFeedback(listing, listingType, 'NOT_RELEVANT')}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: '6px 8px',
+              borderRadius: '7px',
+              border: `1px solid ${selectedFeedback === 'NOT_RELEVANT' ? '#fca5a5' : '#cbd5e1'}`,
+              background: selectedFeedback === 'NOT_RELEVANT' ? '#fee2e2' : '#ffffff',
+              color: selectedFeedback === 'NOT_RELEVANT' ? '#b91c1c' : '#64748b',
+              cursor: isSaving ? 'wait' : 'pointer',
+            }}
+          >
+            <ThumbsDown size={14} /> Not relevant
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   const handleSearch = async () => {
     const query = searchQuery.trim();
@@ -1604,9 +1711,12 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                                 src={venue.image_url}
                                 alt={venue.title}
                                 style={{
+                                  display: 'block',
                                   width: '100%',
-                                  height: '145px',
-                                  objectFit: 'cover',
+                                  height: 'auto',
+                                  maxHeight: '260px',
+                                  objectFit: 'contain',
+                                  background: '#f1f5f9',
                                 }}
                               />
                             ) : (
@@ -1691,6 +1801,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                               >
                                 View Venue Details
                               </button>
+                              {renderRecommendationFeedback(venue, 'VENUE')}
                             </div>
                           </div>
                         ))}
@@ -1755,9 +1866,12 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                                   src={serviceImageUrl}
                                   alt={service.title}
                                   style={{
+                                    display: 'block',
                                     width: '100%',
-                                    height: '145px',
-                                    objectFit: 'cover',
+                                    height: 'auto',
+                                    maxHeight: '260px',
+                                    objectFit: 'contain',
+                                    background: '#f1f5f9',
                                   }}
                                 />
                               ) : (
@@ -1835,6 +1949,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                                 >
                                   View Service Details
                                 </button>
+                                {renderRecommendationFeedback(service, 'SERVICE')}
                               </div>
                             </div>
                           );

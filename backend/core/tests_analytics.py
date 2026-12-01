@@ -98,6 +98,69 @@ class InteractionTrackingAndAnalyticsTests(TestCase):
         res = self.client.post(url, payload, content_type='application/json')
         self.assertEqual(res.status_code, 400)
 
+    def test_recommendation_feedback_requires_login(self):
+        response = self.client.post(
+            '/api/analytics/track/',
+            {
+                'event_type': 'RECOMMENDATION_FEEDBACK',
+                'venue': self.venue.id,
+                'metadata': {'feedback': 'RELEVANT'},
+            },
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_recommendation_feedback_is_validated_and_updated_per_listing(self):
+        self.client.force_login(self.customer)
+        url = '/api/analytics/track/'
+        payload = {
+            'event_type': 'RECOMMENDATION_FEEDBACK',
+            'venue': self.venue.id,
+            'search_query': 'wedding garden',
+            'metadata': {'feedback': 'RELEVANT'},
+        }
+
+        first_response = self.client.post(
+            url,
+            payload,
+            content_type='application/json',
+        )
+        self.assertEqual(first_response.status_code, 201)
+
+        payload['metadata'] = {'feedback': 'NOT_RELEVANT'}
+        second_response = self.client.post(
+            url,
+            payload,
+            content_type='application/json',
+        )
+
+        self.assertEqual(second_response.status_code, 200)
+        interactions = UserInteraction.objects.filter(
+            user=self.customer,
+            venue=self.venue,
+            event_type='RECOMMENDATION_FEEDBACK',
+        )
+        self.assertEqual(interactions.count(), 1)
+        self.assertEqual(
+            interactions.get().metadata['feedback'],
+            'NOT_RELEVANT',
+        )
+
+    def test_recommendation_feedback_rejects_unknown_label(self):
+        self.client.force_login(self.customer)
+        response = self.client.post(
+            '/api/analytics/track/',
+            {
+                'event_type': 'RECOMMENDATION_FEEDBACK',
+                'venue': self.venue.id,
+                'metadata': {'feedback': 'MAYBE'},
+            },
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 400)
+
     def test_admin_analytics_authorization(self):
         # An unauthenticated request must be denied,
         # even if it supplies an administrator's ID.

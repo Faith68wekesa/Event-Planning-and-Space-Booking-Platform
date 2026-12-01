@@ -3138,12 +3138,38 @@ def track_user_interaction(request):
     data = request.data.copy() if hasattr(request.data, 'copy') else dict(request.data)
     event_type = data.get('event_type')
 
-    allowed_public_events = ['SEARCH', 'LISTING_VIEW', 'LISTING_CLICK', 'CATEGORY_INTEREST', 'BOOKING_FORM_OPEN']
+    allowed_public_events = [
+        'SEARCH',
+        'LISTING_VIEW',
+        'LISTING_CLICK',
+        'CATEGORY_INTEREST',
+        'RECOMMENDATION_FEEDBACK',
+        'BOOKING_FORM_OPEN',
+    ]
     if event_type not in allowed_public_events:
         return Response({'error': f"Invalid or non-public event type '{event_type}'."}, status=status.HTTP_400_BAD_REQUEST)
 
     actor = get_actor_user(request)
     session_id = data.get('session_id') or request.headers.get('X-Session-Id') or request.COOKIES.get('locyfy_session_id') or ''
+
+    if event_type == 'RECOMMENDATION_FEEDBACK':
+        metadata = data.get('metadata')
+        feedback = metadata.get('feedback') if isinstance(metadata, dict) else None
+        if not request.user.is_authenticated:
+            return Response(
+                {'error': 'Log in to submit recommendation feedback.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if feedback not in ('RELEVANT', 'NOT_RELEVANT'):
+            return Response(
+                {'error': 'Feedback must be RELEVANT or NOT_RELEVANT.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if bool(data.get('venue')) == bool(data.get('vendor')):
+            return Response(
+                {'error': 'Feedback must reference exactly one listing.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
     venue_id = data.get('venue')
     vendor_id = data.get('vendor')
@@ -3174,6 +3200,31 @@ def track_user_interaction(request):
 
     raw_query = data.get('search_query', '')
     normalized_query = (raw_query.strip()[:200]) if raw_query else ''
+
+    if event_type == 'RECOMMENDATION_FEEDBACK':
+        feedback_lookup = {
+            'user': actor,
+            'event_type': event_type,
+            'venue': venue,
+            'vendor': vendor,
+        }
+        interaction, created = UserInteraction.objects.update_or_create(
+            **feedback_lookup,
+            defaults={
+                'session_id': session_id[:64] if session_id else None,
+                'listing_type': listing_type,
+                'category': category[:100] if category else None,
+                'search_query': normalized_query or None,
+                'location_filter': (data.get('location_filter') or '')[:100] or None,
+                'source': 'CUSTOMER_RECOMMENDATION',
+                'metadata': {'feedback': feedback},
+                'timestamp': timezone.now(),
+            },
+        )
+        return Response(
+            UserInteractionSerializer(interaction).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
 
     if event_type in ['LISTING_VIEW', 'SEARCH', 'BOOKING_FORM_OPEN']:
         recent_cutoff = timezone.now() - timedelta(seconds=10)

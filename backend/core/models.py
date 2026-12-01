@@ -555,6 +555,7 @@ class UserInteraction(models.Model):
         ('LISTING_VIEW', 'Listing Viewed'),
         ('LISTING_CLICK', 'Listing Clicked'),
         ('CATEGORY_INTEREST', 'Category Interest'),
+        ('RECOMMENDATION_FEEDBACK', 'Recommendation Feedback'),
         ('BOOKING_FORM_OPEN', 'Booking Form Opened'),
         ('BOOKING_SUBMITTED', 'Booking Request Submitted'),
         ('BOOKING_STATUS_CHANGE', 'Booking Status Changed'),

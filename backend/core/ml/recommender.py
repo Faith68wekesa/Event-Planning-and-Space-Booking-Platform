@@ -462,7 +462,10 @@ def _extract_customer_preferences(customer, preferences_override=None):
 
     for inter in interactions:
         # Ignore booking status updates; they are not new preferences.
-        if inter.event_type == 'BOOKING_STATUS_CHANGE':
+        if inter.event_type in (
+            'BOOKING_STATUS_CHANGE',
+            'RECOMMENDATION_FEEDBACK',
+        ):
             continue
 
         interaction_tokens = []
