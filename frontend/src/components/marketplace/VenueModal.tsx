@@ -256,7 +256,7 @@ export const VenueModal: React.FC<VenueModalProps> = ({
                 onError={(e) => {
                   e.currentTarget.style.display = 'none';
                 }}
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
               />
             ) : (
               <div style={{
