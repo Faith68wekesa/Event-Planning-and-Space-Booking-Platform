@@ -23,6 +23,80 @@ import {
 import { EventFormModal } from './EventFormModal';
 import toast from 'react-hot-toast';
 
+interface SuggestedEventService {
+  name: string;
+  category: string;
+}
+
+const getSuggestedServices = (eventType: string): SuggestedEventService[] => {
+  const type = eventType.toLowerCase();
+  const venue = { name: 'Venue', category: 'Venue' };
+  const catering = { name: 'Catering', category: 'Catering' };
+  const decorations = { name: 'Decorations & Florist', category: 'Decoration' };
+  const photography = { name: 'Photography', category: 'Photography' };
+  const entertainment = { name: 'Entertainment / DJ', category: 'Entertainment' };
+  const mc = { name: 'MC / Host', category: 'MC Services' };
+  const transport = { name: 'Transport', category: 'Transport' };
+  const security = { name: 'Security', category: 'Security' };
+
+  if (type.includes('wedding')) {
+    return [
+      venue, catering, decorations,
+      { name: 'Makeup Artist', category: 'Other' },
+      { name: 'Wedding Cake', category: 'Catering' },
+      { name: 'Photography & Videography', category: 'Photography' },
+      entertainment, mc, transport,
+    ];
+  }
+  if (type.includes('birthday')) {
+    return [
+      venue, catering,
+      { name: 'Birthday Cake', category: 'Catering' },
+      decorations, photography, entertainment, mc,
+    ];
+  }
+  if (type.includes('graduation')) {
+    return [
+      venue, catering,
+      { name: 'Graduation Cake', category: 'Catering' },
+      decorations, photography, entertainment, mc, transport,
+    ];
+  }
+  if (type.includes('baby shower')) {
+    return [
+      venue, catering,
+      { name: 'Baby Shower Cake', category: 'Catering' },
+      decorations, photography,
+      { name: 'Makeup Artist', category: 'Other' },
+      entertainment, mc,
+    ];
+  }
+  if (type.includes('anniversary')) {
+    return [
+      venue, catering, decorations,
+      { name: 'Celebration Cake', category: 'Catering' },
+      photography, entertainment, mc,
+    ];
+  }
+  if (type.includes('conference')) {
+    return [
+      venue,
+      { name: 'Catering & Refreshments', category: 'Catering' },
+      { name: 'Audio-Visual Equipment', category: 'Other' },
+      photography, transport, security,
+    ];
+  }
+  if (type.includes('corporate') || type.includes('meeting')) {
+    return [
+      venue,
+      { name: 'Catering & Refreshments', category: 'Catering' },
+      { name: 'Audio-Visual Equipment', category: 'Other' },
+      photography, transport,
+    ];
+  }
+  return [venue, catering, decorations, photography, entertainment, transport];
+};
+
 interface MyEventsViewProps {
   notificationTarget?: {
     notificationId: number;
@@ -206,6 +280,7 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
   const [focusedTaskId, setFocusedTaskId] = useState<number | null>(null);
   const [removingPlannedListingId, setRemovingPlannedListingId] = useState<number | null>(null);
   const [selectedPlannedListingsByEvent, setSelectedPlannedListingsByEvent] = useState<Record<number, number[]>>({});
+  const [addingSuggestedServicesByEvent, setAddingSuggestedServicesByEvent] = useState<Record<number, string[]>>({});
 
   useEffect(() => {
     if (!notificationTarget) return;
@@ -859,8 +934,53 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
 
             {/* Event Checklist Tasks View (Step 3 & 7 in Module 6) */}
             {(() => {
-              const currentServices = customServicesByEvent[ev.id] || [];
+              const currentServices = customServicesByEvent[ev.id] || ev.services || [];
+              const suggestedServices = getSuggestedServices(ev.event_type);
+              const addingSuggestedServices = addingSuggestedServicesByEvent[ev.id] || [];
               const todayStr = new Date().toISOString().split('T')[0];
+
+              const addSuggestedService = async (suggestion: SuggestedEventService) => {
+                const exists = currentServices.some(
+                  (service) => service.name.trim().toLowerCase() === suggestion.name.toLowerCase()
+                );
+                if (exists || addingSuggestedServices.includes(suggestion.name)) return;
+
+                setAddingSuggestedServicesByEvent((current) => ({
+                  ...current,
+                  [ev.id]: [...(current[ev.id] || []), suggestion.name],
+                }));
+                try {
+                  const result = await ApiService.createEventService({
+                    event: ev.id,
+                    name: suggestion.name,
+                    category: suggestion.category,
+                    notes: `Suggested for ${ev.event_type}`,
+                    due_date: ev.date || null,
+                    is_completed: false,
+                  });
+                  if (!result.success || !result.data) {
+                    toast.error(result.error || `Could not add ${suggestion.name} to the checklist.`);
+                    return;
+                  }
+
+                  const createdService = result.data;
+                  setCustomServicesByEvent((current) => {
+                    const eventServices = current[ev.id] || ev.services || [];
+                    if (eventServices.some((service) => service.name.trim().toLowerCase() === suggestion.name.toLowerCase())) {
+                      return current;
+                    }
+                    return { ...current, [ev.id]: [...eventServices, createdService] };
+                  });
+                  toast.success(`${suggestion.name} added to your checklist.`);
+                } catch (error) {
+                  toast.error(error instanceof Error ? error.message : `Could not add ${suggestion.name} to the checklist.`);
+                } finally {
+                  setAddingSuggestedServicesByEvent((current) => ({
+                    ...current,
+                    [ev.id]: (current[ev.id] || []).filter((name) => name !== suggestion.name),
+                  }));
+                }
+              };
 
               const getTaskStatus = (svc: EventServiceItem): 'Completed' | 'Overdue' | 'Pending' => {
                 if (svc.is_completed) return 'Completed';
@@ -949,6 +1069,80 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
                       <Plus size={16} strokeWidth={2.5} /> Add Checklist Item
                     </button>
                   </div>
+
+                  <section
+                    aria-label={`Suggested services for ${ev.event_type}`}
+                    style={{
+                      padding: '18px',
+                      borderRadius: '12px',
+                      border: '1px solid #cce9e2',
+                      background: '#f4fbf9',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                      <div>
+                        <h4 style={{ margin: '0 0 4px', color: '#0f172a', fontSize: '0.98rem', fontWeight: 800 }}>
+                          Suggested services for your {ev.event_type}
+                        </h4>
+                        <p style={{ margin: 0, color: '#64748b', fontSize: '0.82rem' }}>
+                          Select what you need to add it to your checklist. Mark it complete after you have booked or arranged it.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onNavigateTab?.('services')}
+                        style={{
+                          padding: '8px 12px',
+                          border: '1px solid #b7e5dc',
+                          borderRadius: '8px',
+                          color: '#0d8a73',
+                          background: '#fff',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Browse services
+                      </button>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '8px' }}>
+                      {suggestedServices.map((suggestion) => {
+                        const isAdded = currentServices.some(
+                          (service) => service.name.trim().toLowerCase() === suggestion.name.toLowerCase()
+                        );
+                        const isAdding = addingSuggestedServices.includes(suggestion.name);
+                        return (
+                          <label
+                            key={suggestion.name}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '10px',
+                              padding: '10px 12px',
+                              border: '1px solid #e2e8f0',
+                              borderRadius: '9px',
+                              background: '#fff',
+                              color: '#334155',
+                              fontSize: '0.86rem',
+                              fontWeight: 600,
+                              cursor: isAdded || isAdding ? 'default' : 'pointer',
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isAdded}
+                              disabled={isAdded || isAdding}
+                              onChange={() => { void addSuggestedService(suggestion); }}
+                              aria-label={`${isAdded ? 'Added' : 'Add'} ${suggestion.name} to checklist`}
+                              style={{ width: '17px', height: '17px', accentColor: '#0d8a73' }}
+                            />
+                            <span style={{ flex: 1 }}>{suggestion.name}</span>
+                            {isAdding && <span style={{ color: '#64748b', fontSize: '0.75rem' }}>Adding…</span>}
+                            {isAdded && <span style={{ color: '#0d8a73', fontSize: '0.75rem' }}>Added</span>}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </section>
 
                   {/* Filter Tabs: All, Completed, Pending, Overdue */}
                   <div style={{ display: 'flex', gap: '10px', marginBottom: '18px', flexWrap: 'wrap' }}>
