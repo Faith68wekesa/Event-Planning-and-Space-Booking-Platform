@@ -49,6 +49,7 @@ interface CustomerDashboardProps {
   handleSelectVenueWithTracking: (venue: Venue, source?: string) => void;
   onBookVenue: (venue: Venue) => void;
   onBookPlannedListing?: (venue: Venue, event: EventItem) => void;
+  onBookPlannedListings?: (venues: Venue[], event: EventItem) => void;
   onLogout?: () => void;
   venues?: Venue[];
   services?: Venue[];
@@ -64,6 +65,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   handleSelectVenueWithTracking,
   onBookVenue,
   onBookPlannedListing,
+  onBookPlannedListings,
   onLogout,
   venues = [],
   services = [],
@@ -2255,6 +2257,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
             onPlannedListingRemoved={handlePlannedListingRemoved}
             onSelectPlannedListing={handleSelectVenueWithTracking}
             onBookPlannedListing={onBookPlannedListing}
+            onBookPlannedListings={onBookPlannedListings}
             notificationTarget={notificationTarget}
             onNotificationTargetHandled={clearNotificationTarget}
             onNavigateTab={(tab) => {

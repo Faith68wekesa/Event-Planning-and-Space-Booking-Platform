@@ -155,12 +155,18 @@ export const App: React.FC = () => {
   const [bookingTargetVenue, setBookingTargetVenue] = useState<Venue | null>(null);
   const [bookingTargetDate, setBookingTargetDate] = useState('');
   const [bookingContextEvent, setBookingContextEvent] = useState<EventItem | null>(null);
+  const [plannedBookingQueue, setPlannedBookingQueue] = useState<{
+    listings: Venue[];
+    event: EventItem;
+    currentIndex: number;
+  } | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [isAdminAuthModal, setIsAdminAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [showLogoutConfirmation, setShowLogoutConfirmation] = useState(false);
 
   const handleInterceptBook = (target: Venue, eventDate = filters.event_date) => {
+    setPlannedBookingQueue(null);
     setBookingTargetVenue(target);
     setBookingTargetDate(eventDate);
     setBookingContextEvent(null);
@@ -173,7 +179,16 @@ export const App: React.FC = () => {
   };
 
   const handleBookPlannedListing = (target: Venue, event: EventItem) => {
+    setPlannedBookingQueue(null);
     setBookingTargetVenue(target);
+    setBookingTargetDate(event.date);
+    setBookingContextEvent(event);
+  };
+
+  const handleBookPlannedListings = (listings: Venue[], event: EventItem) => {
+    if (!listings.length) return;
+    setPlannedBookingQueue({ listings, event, currentIndex: 0 });
+    setBookingTargetVenue(listings[0]);
     setBookingTargetDate(event.date);
     setBookingContextEvent(event);
   };
@@ -422,6 +437,8 @@ export const App: React.FC = () => {
       setSelectedVenue(null);
       setBookingTargetVenue(null);
       setBookingTargetDate('');
+      setBookingContextEvent(null);
+      setPlannedBookingQueue(null);
 
       const state = event.state;
       if (!state?.tab) return;
@@ -643,6 +660,7 @@ export const App: React.FC = () => {
                   handleSelectVenueWithTracking={handleSelectVenueWithTracking}
                   onBookVenue={handleInterceptBook}
                   onBookPlannedListing={handleBookPlannedListing}
+                  onBookPlannedListings={handleBookPlannedListings}
                   venues={venues}
                   services={services}
                   onLogout={handleLogout}
@@ -710,16 +728,42 @@ export const App: React.FC = () => {
 
         {currentUser && bookingTargetVenue && (
           <BookingModal
+            key={plannedBookingQueue
+              ? `${plannedBookingQueue.currentIndex}-${plannedBookingQueue.listings[plannedBookingQueue.currentIndex]?.id}`
+              : bookingTargetVenue.id}
             venue={bookingTargetVenue}
             currentUser={currentUser}
             initialEventDate={bookingTargetDate || filters.event_date}
             initialEvent={bookingContextEvent}
+            bookingSequence={plannedBookingQueue
+              ? { current: plannedBookingQueue.currentIndex + 1, total: plannedBookingQueue.listings.length }
+              : undefined}
             onClose={() => {
               setBookingTargetVenue(null);
               setBookingTargetDate('');
               setBookingContextEvent(null);
+              setPlannedBookingQueue(null);
             }}
-            onSuccess={handleBookSuccess}
+            onSuccess={(newBooking) => {
+              if (!plannedBookingQueue) {
+                handleBookSuccess(newBooking);
+                return;
+              }
+
+              const nextIndex = plannedBookingQueue.currentIndex + 1;
+              if (nextIndex < plannedBookingQueue.listings.length) {
+                setBookings((prev) => [newBooking, ...prev]);
+                setPlannedBookingQueue({ ...plannedBookingQueue, currentIndex: nextIndex });
+                setBookingTargetVenue(plannedBookingQueue.listings[nextIndex]);
+                setBookingTargetDate(plannedBookingQueue.event.date);
+                setBookingContextEvent(plannedBookingQueue.event);
+                return false;
+              }
+
+              setPlannedBookingQueue(null);
+              handleBookSuccess(newBooking);
+              return true;
+            }}
           />
         )}
 

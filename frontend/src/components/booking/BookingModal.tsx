@@ -10,8 +10,9 @@ interface BookingModalProps {
   currentUser: User;
   initialEventDate?: string;
   initialEvent?: EventItem | null;
+  bookingSequence?: { current: number; total: number };
   onClose: () => void;
-  onSuccess: (newBooking: Booking) => void;
+  onSuccess: (newBooking: Booking) => boolean | void;
 }
 
 export const BookingModal: React.FC<BookingModalProps> = ({
@@ -20,6 +21,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   currentUser,
   initialEventDate = '',
   initialEvent = null,
+  bookingSequence,
   onClose,
   onSuccess,
 }) => {
@@ -153,8 +155,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       });
 
       toast.success('Booking request sent successfully!');
-      onSuccess(created);
-      onClose();
+      const shouldClose = onSuccess(created);
+      if (shouldClose !== false) onClose();
     } catch (err: any) {
       toast.error(err.message || 'Error creating booking request. Please try again.');
     } finally {
@@ -189,6 +191,11 @@ export const BookingModal: React.FC<BookingModalProps> = ({
 
         {/* Header */}
         <div style={{ padding: '24px 32px', textAlign: 'center', position: 'relative' }}>
+          {bookingSequence && (
+            <p style={{ color: '#0d8a73', fontSize: '0.8rem', fontWeight: 700, margin: '0 0 6px' }}>
+              Booking request {bookingSequence.current} of {bookingSequence.total} · Each listing is requested separately
+            </p>
+          )}
           <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
             Request to Book This {venue ? (isServiceListing ? 'Service' : 'Venue') : 'Service Provider'}
           </h2>

@@ -40,6 +40,7 @@ interface MyEventsViewProps {
   onPlannedListingRemoved?: (eventId: number, plannedListingId: number) => void;
   onSelectPlannedListing?: (listing: Venue, source?: string) => void;
   onBookPlannedListing?: (listing: Venue, event: EventItem) => void;
+  onBookPlannedListings?: (listings: Venue[], event: EventItem) => void;
   onNotificationTargetHandled?: (notificationId: number) => void;
   onNavigateTab?: (tab: string) => void;
 }
@@ -56,6 +57,7 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
   onPlannedListingRemoved,
   onSelectPlannedListing,
   onBookPlannedListing,
+  onBookPlannedListings,
   onNotificationTargetHandled,
   onNavigateTab,
 }) => {
@@ -203,6 +205,7 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
   const [taskFilter, setTaskFilter] = useState<'all' | 'completed' | 'pending' | 'overdue'>('all');
   const [focusedTaskId, setFocusedTaskId] = useState<number | null>(null);
   const [removingPlannedListingId, setRemovingPlannedListingId] = useState<number | null>(null);
+  const [selectedPlannedListingsByEvent, setSelectedPlannedListingsByEvent] = useState<Record<number, number[]>>({});
 
   useEffect(() => {
     if (!notificationTarget) return;
@@ -324,6 +327,12 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
   // If viewing details of a specific event
   if (selectedEventDetails) {
     const ev = selectedEventDetails;
+    const selectedPlannedListingIds = selectedPlannedListingsByEvent[ev.id] || [];
+    const selectedListings = (ev.planned_listings || [])
+      .filter((plannedListing) => selectedPlannedListingIds.includes(plannedListing.listing))
+      .map((plannedListing) => plannedListing.listing_details)
+      .filter((listing) => listing.approval_status === 'APPROVED' && listing.is_available && Number(listing.capacity) > 0);
+
     return (
       <div style={{ padding: '24px 32px', maxWidth: '1240px', margin: '0 auto', width: '100%', boxSizing: 'border-box' }}>
         {/* Top Back bar */}
@@ -500,22 +509,47 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
                     Saved for this event only. Nothing here is booked yet.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab?.('venues')}
-                  style={{
-                    padding: '8px 14px',
-                    borderRadius: '8px',
-                    background: '#e6f7f3',
-                    border: '1px solid #b7e5dc',
-                    color: '#0d8a73',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Browse listings
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                  <button
+                    type="button"
+                    disabled={!selectedListings.length || !onBookPlannedListings}
+                    onClick={() => {
+                      if (!selectedListings.length) return;
+                      setSelectedPlannedListingsByEvent((current) => ({ ...current, [ev.id]: [] }));
+                      onBookPlannedListings?.(selectedListings, ev);
+                    }}
+                    style={{
+                      padding: '8px 14px',
+                      borderRadius: '8px',
+                      background: selectedListings.length ? '#0d8a73' : '#94a3b8',
+                      border: 0,
+                      color: '#fff',
+                      fontWeight: 700,
+                      cursor: selectedListings.length ? 'pointer' : 'not-allowed',
+                    }}
+                  >
+                    Book selected ({selectedListings.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab?.('venues')}
+                    style={{
+                      padding: '8px 14px',
+                      borderRadius: '8px',
+                      background: '#e6f7f3',
+                      border: '1px solid #b7e5dc',
+                      color: '#0d8a73',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Browse listings
+                  </button>
+                </div>
               </div>
+              <p style={{ margin: '-6px 0 16px', color: '#64748b', fontSize: '0.83rem' }}>
+                Select the listings you want, then send a separate booking request for each one.
+              </p>
 
               {ev.planned_listings?.length ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -526,13 +560,14 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
                     const canBook = listing.approval_status === 'APPROVED'
                       && listing.is_available
                       && Number(listing.capacity) > 0;
+                    const isSelected = selectedPlannedListingIds.includes(listing.id);
 
                     return (
                       <article
                         key={plannedListing.id}
                         style={{
                           display: 'grid',
-                          gridTemplateColumns: '96px minmax(0, 1fr) auto',
+                          gridTemplateColumns: '28px 96px minmax(0, 1fr) auto',
                           gap: '14px',
                           alignItems: 'center',
                           padding: '12px',
@@ -541,6 +576,25 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
                           background: '#fbfdfe',
                         }}
                       >
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${listing.title} for booking`}
+                          checked={isSelected}
+                          disabled={!canBook}
+                          onChange={(event) => {
+                            setSelectedPlannedListingsByEvent((current) => {
+                              const selectedIds = current[ev.id] || [];
+                              return {
+                                ...current,
+                                [ev.id]: event.target.checked
+                                  ? [...selectedIds, listing.id]
+                                  : selectedIds.filter((id) => id !== listing.id),
+                              };
+                            });
+                          }}
+                          style={{ width: '18px', height: '18px', accentColor: '#0d8a73', cursor: canBook ? 'pointer' : 'not-allowed' }}
+                          title={canBook ? 'Select for booking' : 'This listing is not currently bookable'}
+                        />
                         {imageUrl ? (
                           <img
                             src={imageUrl}
@@ -607,6 +661,10 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
                                   ),
                                 }
                                 : current);
+                              setSelectedPlannedListingsByEvent((current) => ({
+                                ...current,
+                                [ev.id]: (current[ev.id] || []).filter((id) => id !== plannedListing.listing),
+                              }));
                               onPlannedListingRemoved?.(ev.id, plannedListing.id);
                               toast.success('Removed from your event plan.');
                             }}
@@ -852,14 +910,14 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
                     </div>
                   )}
 
-                  {/* Header with Title and Add Task button */}
+                  {/* Header with the custom checklist and add-item action */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap', gap: '12px' }}>
                     <div>
                       <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0f172a', margin: '0 0 4px 0' }}>
-                        Event Checklist
+                        Custom Event Checklist
                       </h3>
                       <p style={{ margin: 0, fontSize: '0.86rem', color: '#64748b' }}>
-                        See all tasks with due dates, status, and actions.
+                        Add your own event needs, then tick them off as they’re ready. These checklist items do not place bookings.
                       </p>
                     </div>
 
@@ -888,7 +946,7 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
                         transition: 'all 0.15s ease',
                       }}
                     >
-                      <Plus size={16} strokeWidth={2.5} /> Add Task
+                      <Plus size={16} strokeWidth={2.5} /> Add Checklist Item
                     </button>
                   </div>
 
