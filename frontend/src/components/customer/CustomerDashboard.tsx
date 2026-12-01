@@ -1629,15 +1629,22 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                                 alignItems: 'center',
                                 marginBottom: '8px',
                               }}>
-                                <span style={{
-                                  fontSize: '0.75rem',
-                                  fontWeight: 700,
-                                  color: '#0F8F7A',
-                                  background: '#e6f5f1',
-                                  padding: '5px 8px',
-                                  borderRadius: '20px',
-                                }}>
-                                  {Math.round(venue.match_score * 100)}% Match
+                                <span
+                                  title={venue.is_cold_start
+                                    ? 'No preference-specific score is available; this is a general recommendation.'
+                                    : 'Calculated similarity to your event preferences, not a probability.'}
+                                  style={{
+                                    fontSize: '0.75rem',
+                                    fontWeight: 700,
+                                    color: '#0F8F7A',
+                                    background: '#e6f5f1',
+                                    padding: '5px 8px',
+                                    borderRadius: '20px',
+                                  }}
+                                >
+                                  {venue.is_cold_start
+                                    ? 'General recommendation'
+                                    : `Match Score: ${Math.round(venue.match_score * 100)}%`}
                                 </span>
                                 <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
                                   <Star size={13} fill="#f59e0b" color="#f59e0b" /> {Number(venue.rating || 0).toFixed(1)}
@@ -1730,78 +1737,108 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                         gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
                         gap: '16px',
                       }}>
-                        {recommendedServices.slice(0, 3).map((service) => (
-                          <div
-                            key={service.id}
-                            style={{
-                              border: '1px solid #e2e8f0',
-                              borderRadius: '12px',
-                              padding: '16px',
-                              background: '#ffffff',
-                            }}
-                          >
-                            <span style={{
-                              display: 'inline-block',
-                              fontSize: '0.75rem',
-                              fontWeight: 700,
-                              color: '#0F8F7A',
-                              background: '#e6f5f1',
-                              padding: '5px 8px',
-                              borderRadius: '20px',
-                              marginBottom: '8px',
-                            }}>
-                              {Math.round(service.match_score * 100)}% Match
-                            </span>
-                            <h4 style={{
-                              fontSize: '1rem',
-                              fontWeight: 700,
-                              color: '#14213D',
-                              margin: '0 0 7px',
-                            }}>
-                              {service.title}
-                            </h4>
+                        {recommendedServices.slice(0, 3).map((service) => {
+                          const serviceImageUrl = cleanImageUrl(service.image_url);
 
-                            <p style={{
-                              fontSize: '0.83rem',
-                              color: '#64748b',
-                              margin: '0 0 7px',
-                            }}>
-                              {service.category_display || service.category}
-                            </p>
-
-                            <p style={{
-                              fontSize: '0.83rem',
-                              color: '#64748b',
-                              margin: '0 0 10px',
-                            }}>
-                              <MapPin size={13} style={{ verticalAlign: 'middle' }} /> Location: {service.location}
-                            </p>
-
-                            <p style={{
-                              fontWeight: 700,
-                              color: '#0F8F7A',
-                              margin: '0 0 12px',
-                            }}>
-                              Starting at KES {Number(service.price_per_day || 0).toLocaleString()}
-                            </p>
-
-                            <button
-                              onClick={() => handleSelectVenueWithTracking(service, 'recommendation')}
+                          return (
+                            <div
+                              key={service.id}
                               style={{
-                                width: '100%',
-                                padding: '9px',
-                                border: 'none',
-                                borderRadius: '8px',
-                                background: '#0F8F7A',
-                                color: '#ffffff',
-                                fontWeight: 600,
-                                cursor: 'pointer',
+                                border: '1px solid #e2e8f0',
+                                borderRadius: '12px',
+                                overflow: 'hidden',
+                                background: '#ffffff',
                               }}
                             >
-                              View Service Details
-                            </button>
-                          </div>
-                        ))}
+                              {serviceImageUrl ? (
+                                <img
+                                  src={serviceImageUrl}
+                                  alt={service.title}
+                                  style={{
+                                    width: '100%',
+                                    height: '145px',
+                                    objectFit: 'cover',
+                                  }}
+                                />
+                              ) : (
+                                <div style={{
+                                  height: '145px',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  background: '#f1f5f9',
+                                }}>
+                                  <ImageOff size={36} color="#94a3b8" />
+                                </div>
+                              )}
+                              <div style={{ padding: '14px' }}>
+                                <span
+                                  title="Calculated similarity to your search, not a probability."
+                                  style={{
+                                    display: 'inline-block',
+                                    fontSize: '0.75rem',
+                                    fontWeight: 700,
+                                    color: '#0F8F7A',
+                                    background: '#e6f5f1',
+                                    padding: '5px 8px',
+                                    borderRadius: '20px',
+                                    marginBottom: '8px',
+                                  }}
+                                >
+                                  Match Score: {Math.round(service.match_score * 100)}%
+                                </span>
+                                <h4 style={{
+                                  fontSize: '1rem',
+                                  fontWeight: 700,
+                                  color: '#14213D',
+                                  margin: '0 0 7px',
+                                }}>
+                                  {service.title}
+                                </h4>
+
+                                <p style={{
+                                  fontSize: '0.83rem',
+                                  color: '#64748b',
+                                  margin: '0 0 7px',
+                                }}>
+                                  {service.category_display || service.category}
+                                </p>
+
+                                <p style={{
+                                  fontSize: '0.83rem',
+                                  color: '#64748b',
+                                  margin: '0 0 10px',
+                                }}>
+                                  <MapPin size={13} style={{ verticalAlign: 'middle' }} /> Location: {service.location}
+                                </p>
+
+                                <p style={{
+                                  fontWeight: 700,
+                                  color: '#0F8F7A',
+                                  margin: '0 0 12px',
+                                }}>
+                                  Starting at KES {Number(service.price_per_day || 0).toLocaleString()}
+                                </p>
+
+                                <button
+                                  onClick={() => handleSelectVenueWithTracking(service, 'recommendation')}
+                                  style={{
+                                    width: '100%',
+                                    padding: '9px',
+                                    border: 'none',
+                                    borderRadius: '8px',
+                                    background: '#0F8F7A',
+                                    color: '#ffffff',
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  View Service Details
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
