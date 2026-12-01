@@ -1929,7 +1929,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                             )}
                             {item.isPaid && (
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 8px', background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', borderRadius: '6px', fontSize: '0.75rem', fontWeight: 700 }}>
-                                <CheckCircle2 size={12} /> {item.isSimulated ? 'Test payment' : 'Paid'}
+                                <CheckCircle2 size={12} /> {item.isSimulated ? 'Paid (test)' : 'Paid'}
                               </span>
                             )}
 
@@ -2406,7 +2406,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
 
                         {b.isPaid && (
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '6px 12px', background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', borderRadius: '8px', fontSize: '0.8rem', fontWeight: 700 }}>
-                            <CheckCircle2 size={14} /> {b.isSimulated ? `Test payment (${b.paymentReceipt})` : `Paid (${b.paymentReceipt})`}
+                            <CheckCircle2 size={14} /> {b.isSimulated ? 'Paid (test)' : 'Paid'}
                           </span>
                         )}
 
