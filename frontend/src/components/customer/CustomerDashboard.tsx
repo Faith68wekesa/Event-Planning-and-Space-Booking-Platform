@@ -48,8 +48,6 @@ interface CustomerDashboardProps {
   onCancelBooking: (id: number) => void;
   handleSelectVenueWithTracking: (venue: Venue, source?: string) => void;
   onBookVenue: (venue: Venue) => void;
-  onBookPlannedListing?: (venue: Venue, event: EventItem) => void;
-  onBookPlannedListings?: (venues: Venue[], event: EventItem) => void;
   onNavigateToMarketplace?: () => void;
   onLogout?: () => void;
   venues?: Venue[];
@@ -65,8 +63,6 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   onCancelBooking: _onCancelBooking,
   handleSelectVenueWithTracking,
   onBookVenue,
-  onBookPlannedListing,
-  onBookPlannedListings,
   onNavigateToMarketplace,
   onLogout,
   venues = [],
@@ -249,19 +245,6 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
       toast.error('Failed to delete event.');
       return false;
     }
-  };
-
-  const handlePlannedListingRemoved = (eventId: number, plannedListingId: number) => {
-    setEvents((previousEvents) => previousEvents.map((event) => (
-      event.id === eventId
-        ? {
-          ...event,
-          planned_listings: (event.planned_listings || []).filter(
-            (plannedListing) => plannedListing.id !== plannedListingId
-          ),
-        }
-        : event
-    )));
   };
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -2256,10 +2239,6 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
             onCreateEvent={handleCreateEvent}
             onUpdateEvent={handleUpdateEvent}
             onDeleteEvent={handleDeleteEvent}
-            onPlannedListingRemoved={handlePlannedListingRemoved}
-            onSelectPlannedListing={handleSelectVenueWithTracking}
-            onBookPlannedListing={onBookPlannedListing}
-            onBookPlannedListings={onBookPlannedListings}
             notificationTarget={notificationTarget}
             onNotificationTargetHandled={clearNotificationTarget}
             onNavigateTab={(tab) => {

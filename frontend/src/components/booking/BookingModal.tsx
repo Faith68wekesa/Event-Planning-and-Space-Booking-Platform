@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import type { Venue, Vendor, Booking, User, EventItem } from '../../types';
+import type { Venue, Vendor, Booking, User } from '../../types';
 import { ApiService } from '../../services/api';
 import { X, ShieldCheck, MapPin, Star, Users, Clock, ImageOff } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -9,10 +9,8 @@ interface BookingModalProps {
   vendor?: Vendor | null;
   currentUser: User;
   initialEventDate?: string;
-  initialEvent?: EventItem | null;
-  bookingSequence?: { current: number; total: number };
   onClose: () => void;
-  onSuccess: (newBooking: Booking) => boolean | void;
+  onSuccess: (newBooking: Booking) => void;
 }
 
 export const BookingModal: React.FC<BookingModalProps> = ({
@@ -20,22 +18,11 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   vendor,
   currentUser,
   initialEventDate = '',
-  initialEvent = null,
-  bookingSequence,
   onClose,
   onSuccess,
 }) => {
   const defaultPrice = venue ? Number(venue.price_per_day || 0) : (vendor ? Number(vendor.starting_price || 0) : 0);
-  const savedEventType = initialEvent?.event_type.toLowerCase() || '';
-  const initialBookingEventType = savedEventType.includes('birthday')
-    ? 'Birthday Party'
-    : savedEventType.includes('wedding')
-      ? 'Wedding Reception'
-      : savedEventType.includes('corporate')
-        ? 'Corporate Event'
-        : savedEventType.includes('private dinner')
-          ? 'Private Dinner'
-          : initialEvent ? 'Other' : 'Birthday Party';
+  const initialBookingEventType = 'Birthday Party';
   const targetTitle = venue ? venue.title : (vendor ? vendor.business_name : 'Event Service');
   const isServiceListing = venue?.listing_type === 'SERVICE';
   const targetLocation = venue ? venue.location : 'Nairobi Central';
@@ -47,18 +34,14 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   const today = new Date();
   const minimumEventDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
-  const [eventTitle, setEventTitle] = useState(initialEvent?.name || '');
+  const [eventTitle, setEventTitle] = useState('');
   const [eventType, setEventType] = useState(initialBookingEventType);
-  const [customEventType, setCustomEventType] = useState(
-    initialBookingEventType === 'Other' ? initialEvent?.event_type || '' : ''
-  );
-  const [eventDate, setEventDate] = useState(initialEvent?.date || initialEventDate);
-  const [guestCount, setGuestCount] = useState<string>(
-    initialEvent?.expected_guest_count ? String(initialEvent.expected_guest_count) : ''
-  );
-  const [startTime, setStartTime] = useState(initialEvent?.start_time || '15:00');
-  const [endTime, setEndTime] = useState(initialEvent?.end_time || '22:00');
-  const [notes, setNotes] = useState(initialEvent?.description || '');
+  const [customEventType, setCustomEventType] = useState('');
+  const [eventDate, setEventDate] = useState(initialEventDate);
+  const [guestCount, setGuestCount] = useState<string>('');
+  const [startTime, setStartTime] = useState('15:00');
+  const [endTime, setEndTime] = useState('22:00');
+  const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const [contactName, setContactName] = useState(
@@ -155,8 +138,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       });
 
       toast.success('Booking request sent successfully!');
-      const shouldClose = onSuccess(created);
-      if (shouldClose !== false) onClose();
+      onSuccess(created);
+      onClose();
     } catch (err: any) {
       toast.error(err.message || 'Error creating booking request. Please try again.');
     } finally {
@@ -191,11 +174,6 @@ export const BookingModal: React.FC<BookingModalProps> = ({
 
         {/* Header */}
         <div style={{ padding: '24px 32px', textAlign: 'center', position: 'relative' }}>
-          {bookingSequence && (
-            <p style={{ color: '#0d8a73', fontSize: '0.8rem', fontWeight: 700, margin: '0 0 6px' }}>
-              Booking request {bookingSequence.current} of {bookingSequence.total} · Each listing is requested separately
-            </p>
-          )}
           <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
             Request to Book This {venue ? (isServiceListing ? 'Service' : 'Venue') : 'Service Provider'}
           </h2>
