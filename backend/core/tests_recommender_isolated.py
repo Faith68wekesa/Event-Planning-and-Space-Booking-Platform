@@ -55,6 +55,7 @@ class IsolatedRecommenderPersistenceTests(TestCase):
             location='Nyeri County, Kenya',
             starting_price=50000.0,
             verification_status='APPROVED',
+            is_verified=True,
             rating=4.8,
             review_count=18
         )
@@ -194,3 +195,57 @@ class IsolatedRecommenderPersistenceTests(TestCase):
         recommendations = get_venue_recommendations(customer=self.customer)
 
         self.assertEqual(recommendations[0]['venue'], wedding_venue)
+
+    def test_recommendation_accuracy_metrics(self):
+        relevant_venue = Venue.objects.create(
+            title='Copper Fern Wedding Pavilion',
+            category='GARDEN',
+            location='Nyeri County, Kenya',
+            capacity=200,
+            price_per_day=90000,
+            approval_status='APPROVED',
+            is_available=True,
+        )
+        Venue.objects.create(
+            title='Summit Conference Centre',
+            category='CONFERENCE',
+            location='Nyeri County, Kenya',
+            capacity=200,
+            price_per_day=90000,
+            approval_status='APPROVED',
+            is_available=True,
+        )
+        UserInteraction.objects.create(
+            user=self.customer,
+            venue=relevant_venue,
+            event_type='BOOKING_SUBMITTED',
+        )
+
+        recommendations = get_venue_recommendations(
+            customer=self.customer,
+            top_k=2,
+        )
+        relevant_ids = {relevant_venue.id}
+        recommended_ids = [
+            item['venue'].id
+            for item in recommendations[:2]
+        ]
+
+        hits_at_1 = int(recommended_ids[:1] and recommended_ids[0] in relevant_ids)
+        hits_at_2 = len(set(recommended_ids) & relevant_ids)
+        precision_at_1 = hits_at_1
+        recall_at_1 = (
+            hits_at_1 / len(relevant_ids)
+            if relevant_ids
+            else 0.0
+        )
+
+        print(
+            'Recommendation evaluation: '
+            f'Top-1 accuracy={hits_at_1 * 100:.2f}%, '
+            f'Precision@1={precision_at_1 * 100:.2f}%, '
+            f'Recall@1={recall_at_1 * 100:.2f}%, '
+            f'Hit@2={hits_at_2}'
+        )
+
+        self.assertEqual(recommended_ids[0], relevant_venue.id)

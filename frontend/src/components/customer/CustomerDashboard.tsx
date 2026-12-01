@@ -1714,8 +1714,6 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                                   display: 'block',
                                   width: '100%',
                                   height: 'auto',
-                                  maxHeight: '260px',
-                                  objectFit: 'contain',
                                   background: '#f1f5f9',
                                 }}
                               />
@@ -1869,8 +1867,6 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                                     display: 'block',
                                     width: '100%',
                                     height: 'auto',
-                                    maxHeight: '260px',
-                                    objectFit: 'contain',
                                     background: '#f1f5f9',
                                   }}
                                 />
