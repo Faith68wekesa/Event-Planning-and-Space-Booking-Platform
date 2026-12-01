@@ -39,6 +39,7 @@ import { MpesaPaymentModal } from '../booking/MpesaPaymentModal'; // <-- Added M
 import { getPaymentByBooking, type PaymentRecord } from '../../services/mpesa'; // <-- Added Payment API
 import { VenueGrid } from '../marketplace/VenueGrid';
 import { realtimeClient } from '../../services/realtime';
+import { cleanImageUrl } from '../../utils/imageUtils';
 
 interface CustomerDashboardProps {
   bookings: Booking[];
@@ -69,6 +70,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   initialTab = 'dashboard',
   initialChatPartnerId = null,
 }) => {
+  const currentUserAvatarUrl = cleanImageUrl(currentUser?.avatar_url || currentUser?.profile_picture);
   const [activeTab, setActiveTab] = useState<
     'dashboard' | 'events' | 'services' | 'venues' | 'bookings' | 'reviews' | 'messages' | 'profile' | 'settings'
   >(initialTab);
@@ -1251,9 +1253,9 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                     overflow: 'hidden',
                   }}
                 >
-                  {currentUser?.avatar_url || currentUser?.profile_picture ? (
+                  {currentUserAvatarUrl ? (
                     <img
-                      src={currentUser.avatar_url || currentUser.profile_picture}
+                      src={currentUserAvatarUrl}
                       alt="Profile"
                       style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     />
@@ -3008,9 +3010,9 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
             <div className="customer-card-box">
               <div style={{ display: 'flex', alignItems: 'center', gap: '24px', marginBottom: '32px' }}>
                 <div style={{ width: '84px', height: '84px', borderRadius: '50%', background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', border: '3px solid #0d8a73' }}>
-                  {currentUser?.avatar_url || currentUser?.profile_picture ? (
+                  {currentUserAvatarUrl ? (
                     <img
-                      src={currentUser.avatar_url || currentUser.profile_picture}
+                      src={currentUserAvatarUrl}
                       alt="Profile"
                       style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     />

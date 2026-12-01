@@ -111,6 +111,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const greeting = currentHour < 12 ? 'Good morning' : currentHour < 18 ? 'Good afternoon' : 'Good evening';
   const adminFirstName = currentUser?.first_name || currentUser?.username?.split('@')[0]?.split(/[._-]/)[0] || 'Admin';
   const adminFullName = [currentUser?.first_name, currentUser?.last_name].filter(Boolean).join(' ') || currentUser?.username?.split('@')[0] || 'Administrator';
+  const currentUserAvatarUrl = cleanImageUrl(currentUser?.avatar_url);
 
   useEffect(() => {
     if (homeRequest) setActiveTab('overview');
@@ -1072,7 +1073,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 title="Account menu"
               >
                 <span className="admin-profile-avatar">
-                  {currentUser?.avatar_url ? <img src={currentUser.avatar_url} alt="" /> : <UserIcon size={17} />}
+                  {currentUserAvatarUrl ? <img src={currentUserAvatarUrl} alt="" /> : <UserIcon size={17} />}
                 </span>
                 <ChevronDown size={15} />
               </button>
@@ -3019,8 +3020,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="admin-profile-page-content">
                 <div className="admin-profile-identity">
                   <div className="admin-profile-page-avatar">
-                    {currentUser?.avatar_url ? (
-                      <img src={currentUser.avatar_url} alt={adminFullName} />
+                    {currentUserAvatarUrl ? (
+                      <img src={currentUserAvatarUrl} alt={adminFullName} />
                     ) : (
                       <UserIcon size={34} />
                     )}

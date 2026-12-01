@@ -21,6 +21,24 @@ export const CATEGORY_FALLBACK_IMAGES: Record<string, string> = {
 export const DEFAULT_SPACE_IMAGE = CATEGORY_FALLBACK_IMAGES.WEDDING;
 export const DEFAULT_SERVICE_IMAGE = CATEGORY_FALLBACK_IMAGES.DECORATION;
 
+function isLocalHostname(hostname: string): boolean {
+  const normalizedHostname = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (['localhost', '::1', '0.0.0.0'].includes(normalizedHostname)) {
+    return true;
+  }
+
+  const octets = normalizedHostname.split('.').map(Number);
+  if (octets.length !== 4 || !octets.every((octet) => Number.isInteger(octet) && octet >= 0 && octet <= 255)) {
+    return false;
+  }
+
+  return octets[0] === 10
+    || (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31)
+    || (octets[0] === 192 && octets[1] === 168)
+    || (octets[0] === 169 && octets[1] === 254)
+    || octets[0] === 127;
+}
+
 export function getCategoryFallback(category?: string, kind: 'VENUE' | 'SERVICE' = 'SERVICE'): string {
   if (category) {
     const key = category.toUpperCase().trim();
@@ -86,23 +104,9 @@ export function cleanImageUrl(url?: string | null, category?: string): string {
 
   try {
     const parsed = new URL(trimmed);
-    const octets = parsed.hostname.split('.').map(Number);
-    const isPrivateIpv4 = octets.length === 4
-      && octets.every(octet => Number.isInteger(octet) && octet >= 0 && octet <= 255)
-      && (
-        octets[0] === 10
-        || (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31)
-        || (octets[0] === 192 && octets[1] === 168)
-        || (octets[0] === 169 && octets[1] === 254)
-        || octets[0] === 127
-      );
-    const isLocalHost = parsed.hostname === 'localhost'
-      || parsed.hostname === '::1'
-      || parsed.hostname === '[::1]'
-      || parsed.hostname === '0.0.0.0'
-      || isPrivateIpv4;
+    if (isLocalHostname(parsed.hostname) && typeof window !== 'undefined' && window.location.hostname) {
+      if (!isLocalHostname(window.location.hostname)) return '';
 
-    if (parsed.port === '8000' && isLocalHost && typeof window !== 'undefined' && window.location.hostname) {
       parsed.protocol = window.location.protocol;
       parsed.hostname = window.location.hostname;
       return parsed.toString();

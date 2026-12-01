@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { UserRole } from '../../types';
 import { ShieldCheck, Building2, Search, User, ChevronDown, LogOut, X, Calendar } from 'lucide-react';
+import { cleanImageUrl } from '../../utils/imageUtils';
 
 interface NavbarProps {
   activeTab: string;
@@ -34,6 +35,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [profileTab, setProfileTab] = useState<'personal' | 'roles'>('roles');
   const isCustomerAccount = currentUser?.role === 'CUSTOMER';
   const isProviderAccount = ['PROVIDER', 'VENDOR', 'VENUE_OWNER'].includes(currentUser?.role);
+  const currentUserAvatarUrl = cleanImageUrl(currentUser?.avatar_url || currentUser?.profile_picture);
   return (
     <header style={{ position: 'sticky', top: 0, zIndex: 50 }}>
 
@@ -131,8 +133,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }}
               >
                 <div style={{ width: '24px', height: '24px', borderRadius: '50%', background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-                  {currentUser?.avatar_url || currentUser?.profile_picture ? (
-                    <img src={currentUser.avatar_url || currentUser.profile_picture} alt="Profile" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  {currentUserAvatarUrl ? (
+                    <img src={currentUserAvatarUrl} alt="Profile" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   ) : (
                     <User size={16} color="#94a3b8" />
                   )}
@@ -380,8 +382,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <div>
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '24px' }}>
                     <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', marginBottom: '16px' }}>
-                      {currentUser?.avatar_url || currentUser?.profile_picture ? (
-                        <img src={currentUser.avatar_url || currentUser.profile_picture} alt="Profile" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      {currentUserAvatarUrl ? (
+                        <img src={currentUserAvatarUrl} alt="Profile" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       ) : (
                         <User size={40} color="#94a3b8" />
                       )}

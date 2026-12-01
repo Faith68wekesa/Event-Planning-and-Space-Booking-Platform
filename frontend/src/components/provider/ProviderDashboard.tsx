@@ -79,6 +79,7 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
   currentVenueOwner,
   onLogout,
 }) => {
+  const currentUserAvatarUrl = cleanImageUrl(currentUser?.avatar_url);
   const [activeTab, setActiveTab] = useState<'overview' | 'listings' | 'spaces' | 'services' | 'availability' | 'analytics' | 'bookings' | 'reviews' | 'messages' | 'profile' | 'settings' | 'create_listing'>('overview');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -1107,8 +1108,8 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
                 title="Account menu"
               >
                 <span className="vendor-profile-avatar">
-                  {currentUser?.avatar_url ? (
-                    <img src={currentUser.avatar_url} alt="" />
+                  {currentUserAvatarUrl ? (
+                    <img src={currentUserAvatarUrl} alt="" />
                   ) : (
                     <UserIcon size={17} />
                   )}
