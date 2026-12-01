@@ -50,6 +50,7 @@ interface CustomerDashboardProps {
   onBookVenue: (venue: Venue) => void;
   onBookPlannedListing?: (venue: Venue, event: EventItem) => void;
   onBookPlannedListings?: (venues: Venue[], event: EventItem) => void;
+  onNavigateToMarketplace?: () => void;
   onLogout?: () => void;
   venues?: Venue[];
   services?: Venue[];
@@ -66,6 +67,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   onBookVenue,
   onBookPlannedListing,
   onBookPlannedListings,
+  onNavigateToMarketplace,
   onLogout,
   venues = [],
   services = [],
@@ -2261,7 +2263,8 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
             notificationTarget={notificationTarget}
             onNotificationTargetHandled={clearNotificationTarget}
             onNavigateTab={(tab) => {
-              if (tab === 'vendors') setActiveTab('services');
+              if (tab === 'landing') onNavigateToMarketplace?.();
+              else if (tab === 'vendors') setActiveTab('services');
               else if (tab === 'venues') setActiveTab('venues');
               else if (tab === 'bookings') setActiveTab('bookings');
               else if (tab === 'dashboard') setActiveTab('dashboard');

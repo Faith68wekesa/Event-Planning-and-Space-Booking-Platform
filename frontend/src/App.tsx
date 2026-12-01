@@ -661,6 +661,7 @@ export const App: React.FC = () => {
                   onBookVenue={handleInterceptBook}
                   onBookPlannedListing={handleBookPlannedListing}
                   onBookPlannedListings={handleBookPlannedListings}
+                  onNavigateToMarketplace={() => navigateToTab('landing')}
                   venues={venues}
                   services={services}
                   onLogout={handleLogout}

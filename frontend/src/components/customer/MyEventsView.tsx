@@ -607,7 +607,7 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onNavigateTab?.('venues')}
+                    onClick={() => onNavigateTab?.('landing')}
                     style={{
                       padding: '8px 14px',
                       borderRadius: '8px',
@@ -1090,7 +1090,7 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
                       </div>
                       <button
                         type="button"
-                        onClick={() => onNavigateTab?.('services')}
+                        onClick={() => onNavigateTab?.('landing')}
                         style={{
                           padding: '8px 12px',
                           border: '1px solid #b7e5dc',
@@ -1969,25 +1969,13 @@ export const MyEventsView: React.FC<MyEventsViewProps> = ({
                 border: '1px solid #e2e8f0',
                 padding: '20px',
                 display: 'grid',
-                gridTemplateColumns: '220px 1fr 180px',
+                gridTemplateColumns: 'minmax(0, 1fr) 180px',
                 gap: '24px',
                 alignItems: 'center',
                 boxShadow: '0 2px 6px rgba(0, 0, 0, 0.03)',
                 transition: 'transform 0.2s, box-shadow 0.2s',
               }}
             >
-              {/* Event Image */}
-              <img
-                src={getEventImage(ev)}
-                alt={ev.name}
-                style={{
-                  width: '100%',
-                  height: '140px',
-                  borderRadius: '12px',
-                  objectFit: 'cover',
-                }}
-              />
-
               {/* Event Body Info */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>

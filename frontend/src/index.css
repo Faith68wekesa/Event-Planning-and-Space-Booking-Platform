@@ -796,10 +796,6 @@ textarea:focus {
     padding: 16px !important;
   }
 
-  .event-list-card>img {
-    height: 180px !important;
-  }
-
   .modal-overlay {
     padding: 10px 8px;
     align-items: flex-end;
