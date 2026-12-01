@@ -1,5 +1,5 @@
 from django.test import TestCase
-from core.models import User, Venue, VendorProfile, Recommendation
+from core.models import User, Venue, VendorProfile, Recommendation, UserInteraction
 from core.ml.recommender import (
     get_venue_recommendations,
     get_vendor_recommendations,
@@ -158,3 +158,39 @@ class IsolatedRecommenderPersistenceTests(TestCase):
         self.assertEqual([item['id'] for item in results], [nyeri_service.id])
         self.assertGreater(results[0]['match_score'], 0)
         self.assertLessEqual(results[0]['match_score'], 1)
+
+    def test_booking_submission_influences_recommendations_more_than_a_view(self):
+        wedding_venue = Venue.objects.create(
+            title='Copper Fern Wedding Pavilion',
+            category='GARDEN',
+            location='Nyeri County, Kenya',
+            capacity=200,
+            price_per_day=90000,
+            description='Outdoor wedding ceremonies among copper ferns.',
+            approval_status='APPROVED',
+            is_available=True,
+        )
+        conference_venue = Venue.objects.create(
+            title='Summit Conference Centre',
+            category='CONFERENCE',
+            location='Nyeri County, Kenya',
+            capacity=200,
+            price_per_day=90000,
+            description='Professional business conference and summit hall.',
+            approval_status='APPROVED',
+            is_available=True,
+        )
+        UserInteraction.objects.create(
+            user=self.customer,
+            venue=wedding_venue,
+            event_type='BOOKING_SUBMITTED',
+        )
+        UserInteraction.objects.create(
+            user=self.customer,
+            venue=conference_venue,
+            event_type='LISTING_VIEW',
+        )
+
+        recommendations = get_venue_recommendations(customer=self.customer)
+
+        self.assertEqual(recommendations[0]['venue'], wedding_venue)

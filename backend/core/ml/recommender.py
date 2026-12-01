@@ -12,6 +12,14 @@ logger = logging.getLogger(__name__)
 
 # Cache expiration interval: 300 seconds (5 minutes)
 CACHE_TTL_SECONDS = 300
+INTERACTION_PREFERENCE_WEIGHTS = {
+    'SEARCH': 1,
+    'LISTING_VIEW': 1,
+    'LISTING_CLICK': 2,
+    'CATEGORY_INTEREST': 2,
+    'BOOKING_FORM_OPEN': 3,
+    'BOOKING_SUBMITTED': 5,
+}
 
 # ==============================================================================
 # CONFIGURABLE BUDGET ALLOCATION ESTIMATES (FALLBACK ONLY)
@@ -450,21 +458,22 @@ def _extract_customer_preferences(customer, preferences_override=None):
     # Priority 4: Recent user interactions
     interactions = UserInteraction.objects.filter(
         user=customer
-    ).order_by('-timestamp')[:10]
+    ).order_by('-timestamp')[:50]
 
     for inter in interactions:
         # Ignore booking status updates; they are not new preferences.
         if inter.event_type == 'BOOKING_STATUS_CHANGE':
             continue
 
+        interaction_tokens = []
         if inter.search_query:
-            text_tokens.append(inter.search_query)
+            interaction_tokens.append(inter.search_query)
             prefs['has_personalization_data'] = True
         if inter.category:
-            text_tokens.append(inter.category)
+            interaction_tokens.append(inter.category)
             prefs['has_personalization_data'] = True
         if inter.location_filter:
-            text_tokens.append(inter.location_filter)
+            interaction_tokens.append(inter.location_filter)
             prefs['has_personalization_data'] = True
 
         # Learn preferences from actual listings the customer interacted with.
@@ -477,14 +486,19 @@ def _extract_customer_preferences(customer, preferences_override=None):
             if inter.vendor:
                 listing_text = _build_vendor_text(inter.vendor)
                 if listing_text:
-                    text_tokens.append(listing_text)
+                    interaction_tokens.append(listing_text)
                     prefs['has_personalization_data'] = True
 
             elif inter.venue:
                 listing_text = _build_venue_text(inter.venue)
                 if listing_text:
-                    text_tokens.append(listing_text)
+                    interaction_tokens.append(listing_text)
                     prefs['has_personalization_data'] = True
+
+        text_tokens.extend(
+            interaction_tokens
+            * INTERACTION_PREFERENCE_WEIGHTS.get(inter.event_type, 1)
+        )
 
     prefs['text_query'] = " ".join([t.strip() for t in text_tokens if t.strip()])
     return prefs
