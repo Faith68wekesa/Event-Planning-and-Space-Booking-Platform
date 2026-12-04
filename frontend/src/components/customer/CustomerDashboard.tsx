@@ -117,18 +117,50 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   const [recommendationsError, setRecommendationsError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [lastSearchQuery, setLastSearchQuery] = useState('');
+  const nyeriLocationOptions = [
+    'Nyeri County, Kenya', 'Nyeri', 'Karatina', 'Othaya', 'Mukurwe-ini',
+    'Chaka', 'Kiganjo', 'Mweiga', 'Endarasha', 'Naro Moru', 'Ihururu',
+    'Giakanja', 'Wamagana', 'Gakindu',
+  ];
+  const venueEventTypes = [
+    'Graduation', 'Birthday', 'Wedding', 'Corporate / Meeting',
+    'Anniversary', 'Conference', 'Baby Shower', 'Other',
+  ];
+  const [venueFilterDraft, setVenueFilterDraft] = useState({
+    location: 'ALL',
+    category: 'ALL',
+    min_budget: '',
+    max_budget: '',
+    guest_count: '',
+    event_type: '',
+    price_basis: 'daily',
+  });
+  const [venueFilters, setVenueFilters] = useState({ ...venueFilterDraft });
+  const [serviceFilterDraft, setServiceFilterDraft] = useState({
+    location: 'ALL',
+    category: 'ALL',
+    min_budget: '',
+    max_budget: '',
+    guest_count: '',
+    event_type: '',
+  });
+  const [serviceFilters, setServiceFilters] = useState({ ...serviceFilterDraft });
+  const recommendationRequestId = useRef(0);
+  const initialRecommendationsUserId = useRef<string | null>(null);
 
   const fetchRecommendations = useCallback(async (query: string) => {
     if (!currentUser?.id) return;
 
+    const requestId = ++recommendationRequestId.current;
     setIsLoadingRecommendations(true);
     setRecommendationsError(null);
 
     try {
       const [venueResult, serviceResult] = await Promise.allSettled([
-        ApiService.getVenueRecommendations(query),
-        ApiService.getServiceRecommendations(query),
+        ApiService.getVenueRecommendations(query, venueFilters),
+        ApiService.getServiceRecommendations(query, serviceFilters),
       ]);
+      if (requestId !== recommendationRequestId.current) return;
 
       let failed = false;
 
@@ -154,14 +186,33 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
         );
       }
     } catch (error) {
+      if (requestId !== recommendationRequestId.current) return;
       console.error('Error fetching recommendations:', error);
       setRecommendedVenues([]);
       setRecommendedServices([]);
       setRecommendationsError('Failed to load recommendations. Please try again.');
     } finally {
-      setIsLoadingRecommendations(false);
+      if (requestId === recommendationRequestId.current) {
+        setIsLoadingRecommendations(false);
+      }
     }
-  }, [currentUser?.id]);
+  }, [currentUser?.id, venueFilters, serviceFilters]);
+
+  useEffect(() => {
+    if (!currentUser?.id) return;
+
+    const userId = String(currentUser.id);
+    if (initialRecommendationsUserId.current === userId) return;
+    initialRecommendationsUserId.current = userId;
+    setLastSearchQuery('');
+    setHasSearched(true);
+    void fetchRecommendations('');
+  }, [currentUser?.id, fetchRecommendations]);
+
+  useEffect(() => {
+    if (!currentUser?.id || !hasSearched) return;
+    void fetchRecommendations(lastSearchQuery);
+  }, [venueFilters, serviceFilters]);
 
   const submitRecommendationFeedback = async (
     listing: RecommendedVenue | RecommendedService,
@@ -293,6 +344,41 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
       console.error('Error processing customer search:', error);
       toast.error('Search failed. Please try again.');
     }
+  };
+
+  const applyVenueFilters = () => {
+    setVenueFilters({ ...venueFilterDraft });
+  };
+
+  const resetVenueFilters = () => {
+    const reset = {
+      location: 'ALL',
+      category: 'ALL',
+      min_budget: '',
+      max_budget: '',
+      guest_count: '',
+      event_type: '',
+      price_basis: 'daily',
+    };
+    setVenueFilterDraft(reset);
+    setVenueFilters(reset);
+  };
+
+  const applyServiceFilters = () => {
+    setServiceFilters({ ...serviceFilterDraft });
+  };
+
+  const resetServiceFilters = () => {
+    const reset = {
+      location: 'ALL',
+      category: 'ALL',
+      min_budget: '',
+      max_budget: '',
+      guest_count: '',
+      event_type: '',
+    };
+    setServiceFilterDraft(reset);
+    setServiceFilters(reset);
   };
 
   const fetchEvents = useCallback(async () => {
@@ -1657,6 +1743,80 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                 </div>
               ) : (
                 <>
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                    gap: '12px',
+                    marginBottom: '20px',
+                  }}>
+                    <div style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px', background: '#f8fafc' }}>
+                      <h4 style={{ margin: '0 0 10px', color: '#14213D' }}>Venue filters</h4>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
+                        <select value={venueFilterDraft.location} onChange={(e) => setVenueFilterDraft({ ...venueFilterDraft, location: e.target.value })}>
+                          <option value="ALL">All Nyeri locations</option>
+                          {nyeriLocationOptions.map((location) => <option key={location} value={location}>{location}</option>)}
+                        </select>
+                        <select value={venueFilterDraft.category} onChange={(e) => setVenueFilterDraft({ ...venueFilterDraft, category: e.target.value })}>
+                          <option value="ALL">All venue categories</option>
+                          <option value="WEDDING">Wedding</option>
+                          <option value="CONFERENCE">Conference</option>
+                          <option value="BIRTHDAY">Birthday</option>
+                          <option value="OUTDOOR">Outdoor</option>
+                          <option value="PARTY">Party</option>
+                          <option value="EXHIBITION">Exhibition</option>
+                          {venueFilterDraft.category !== 'ALL' && !['WEDDING','CONFERENCE','BIRTHDAY','OUTDOOR','PARTY','EXHIBITION'].includes(venueFilterDraft.category) && <option value={venueFilterDraft.category}>{venueFilterDraft.category}</option>}
+                          <option value="football hosting">Football hosting</option>
+                        </select>
+                        <input type="number" min="0" placeholder="Min daily/hourly budget" value={venueFilterDraft.min_budget} onChange={(e) => setVenueFilterDraft({ ...venueFilterDraft, min_budget: e.target.value })} />
+                        <input type="number" min="0" placeholder="Max daily/hourly budget" value={venueFilterDraft.max_budget} onChange={(e) => setVenueFilterDraft({ ...venueFilterDraft, max_budget: e.target.value })} />
+                        <input type="number" min="1" placeholder="Expected guests" value={venueFilterDraft.guest_count} onChange={(e) => setVenueFilterDraft({ ...venueFilterDraft, guest_count: e.target.value })} />
+                        <select value={venueFilterDraft.event_type} onChange={(e) => setVenueFilterDraft({ ...venueFilterDraft, event_type: e.target.value })}>
+                          <option value="">Any event type</option>
+                          {venueEventTypes.map((eventType) => <option key={eventType} value={eventType}>{eventType}</option>)}
+                        </select>
+                        <select value={venueFilterDraft.price_basis} onChange={(e) => setVenueFilterDraft({ ...venueFilterDraft, price_basis: e.target.value })}>
+                          <option value="daily">Daily price</option>
+                          <option value="hourly">Hourly price</option>
+                        </select>
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <button type="button" onClick={applyVenueFilters} style={{ flex: 1, border: 0, borderRadius: '7px', background: '#0F8F7A', color: '#fff', padding: '8px' }}>Apply</button>
+                          <button type="button" onClick={resetVenueFilters} style={{ flex: 1, border: '1px solid #cbd5e1', borderRadius: '7px', background: '#fff', color: '#475569', padding: '8px' }}>Reset</button>
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px', background: '#f8fafc' }}>
+                      <h4 style={{ margin: '0 0 10px', color: '#14213D' }}>Service filters</h4>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
+                        <select value={serviceFilterDraft.location} onChange={(e) => setServiceFilterDraft({ ...serviceFilterDraft, location: e.target.value })}>
+                          <option value="ALL">All Nyeri locations</option>
+                          {nyeriLocationOptions.map((location) => <option key={location} value={location}>{location}</option>)}
+                        </select>
+                        <select value={serviceFilterDraft.category} onChange={(e) => setServiceFilterDraft({ ...serviceFilterDraft, category: e.target.value })}>
+                          <option value="ALL">All service categories</option>
+                          <option value="PHOTOGRAPHY">Photography</option>
+                          <option value="CATERING">Catering</option>
+                          <option value="DECORATION">Decoration</option>
+                          <option value="ENTERTAINMENT">Entertainment</option>
+                          <option value="PLANNING">Planning</option>
+                          <option value="SOUND">Sound</option>
+                          <option value="Beauty">Beauty</option>
+                          <option value="Funeral Services">Funeral Services</option>
+                        </select>
+                        <input type="number" min="0" placeholder="Min starting price" value={serviceFilterDraft.min_budget} onChange={(e) => setServiceFilterDraft({ ...serviceFilterDraft, min_budget: e.target.value })} />
+                        <input type="number" min="0" placeholder="Max starting price" value={serviceFilterDraft.max_budget} onChange={(e) => setServiceFilterDraft({ ...serviceFilterDraft, max_budget: e.target.value })} />
+                        <input type="number" min="1" placeholder="Supported guests" value={serviceFilterDraft.guest_count} onChange={(e) => setServiceFilterDraft({ ...serviceFilterDraft, guest_count: e.target.value })} />
+                        <select value={serviceFilterDraft.event_type} onChange={(e) => setServiceFilterDraft({ ...serviceFilterDraft, event_type: e.target.value })}>
+                          <option value="">Any event type</option>
+                          {venueEventTypes.map((eventType) => <option key={eventType} value={eventType}>{eventType}</option>)}
+                        </select>
+                        <div />
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <button type="button" onClick={applyServiceFilters} style={{ flex: 1, border: 0, borderRadius: '7px', background: '#0F8F7A', color: '#fff', padding: '8px' }}>Apply</button>
+                          <button type="button" onClick={resetServiceFilters} style={{ flex: 1, border: '1px solid #cbd5e1', borderRadius: '7px', background: '#fff', color: '#475569', padding: '8px' }}>Reset</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                   <div style={{ marginBottom: '28px' }}>
                     <div style={{
                       display: 'flex',
@@ -1883,7 +2043,9 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                               )}
                               <div style={{ padding: '14px' }}>
                                 <span
-                                  title="Calculated similarity to your search, not a probability."
+                                  title={service.is_cold_start
+                                    ? 'No preference-specific score is available; this is a general recommendation.'
+                                    : 'Calculated similarity to your search or service history, not a probability.'}
                                   style={{
                                     display: 'inline-block',
                                     fontSize: '0.75rem',
@@ -1895,7 +2057,9 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                                     marginBottom: '8px',
                                   }}
                                 >
-                                  Match Score: {Math.round(service.match_score * 100)}%
+                                  {service.is_cold_start
+                                    ? 'General recommendation'
+                                    : `Match Score: ${Math.round(service.match_score * 100)}%`}
                                 </span>
                                 <h4 style={{
                                   fontSize: '1rem',

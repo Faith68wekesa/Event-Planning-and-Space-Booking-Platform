@@ -75,12 +75,11 @@ export const VenueModal: React.FC<VenueModalProps> = ({
     if (venue?.id) {
       ApiService.trackInteraction({
         event_type: 'LISTING_VIEW',
-        listing_type: 'VENUE',
+        listing_type: venue.listing_type || 'VENUE',
         venue: venue.id,
         category: venue.category,
         location_filter: venue.location,
         source: 'venue_modal',
-        user: currentUser?.id,
       });
     }
   }, [venue?.id, currentUser?.id]);

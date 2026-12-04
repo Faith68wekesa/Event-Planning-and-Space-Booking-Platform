@@ -97,6 +97,48 @@ class BookingCapacityValidationTestCase(TestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('guest_count', response.data)
 
+    def test_booking_submission_replay_returns_existing_booking(self):
+        event_date = (datetime.date.today() + datetime.timedelta(days=45)).isoformat()
+        payload = {
+            'customer': self.customer.id,
+            'venue': self.venue.id,
+            'event_title': 'Idempotent Booking',
+            'event_type': 'Wedding Reception',
+            'event_date': event_date,
+            'guest_count': 40,
+        }
+        headers = {'HTTP_IDEMPOTENCY_KEY': 'f25dd0ce-7c5e-46ad-b750-14007bb142b1'}
+
+        first_response = self.client.post('/api/bookings/', payload, format='json', **headers)
+        replay_response = self.client.post('/api/bookings/', payload, format='json', **headers)
+
+        self.assertEqual(first_response.status_code, status.HTTP_201_CREATED, first_response.data)
+        self.assertEqual(replay_response.status_code, status.HTTP_200_OK, replay_response.data)
+        self.assertEqual(replay_response.data['id'], first_response.data['id'])
+        self.assertEqual(
+            Booking.objects.filter(customer=self.customer, client_submission_id=headers['HTTP_IDEMPOTENCY_KEY']).count(),
+            1,
+        )
+
+    def test_booking_submission_key_cannot_be_reused_for_different_request(self):
+        event_date = (datetime.date.today() + datetime.timedelta(days=45)).isoformat()
+        payload = {
+            'customer': self.customer.id,
+            'venue': self.venue.id,
+            'event_title': 'First Booking Intent',
+            'event_type': 'Wedding Reception',
+            'event_date': event_date,
+            'guest_count': 40,
+        }
+        headers = {'HTTP_IDEMPOTENCY_KEY': '3c9964ec-790c-4c8f-a41a-ffde92f715ee'}
+        first_response = self.client.post('/api/bookings/', payload, format='json', **headers)
+        payload['event_title'] = 'Different Booking Intent'
+        conflict_response = self.client.post('/api/bookings/', payload, format='json', **headers)
+
+        self.assertEqual(first_response.status_code, status.HTTP_201_CREATED, first_response.data)
+        self.assertEqual(conflict_response.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(Booking.objects.filter(customer=self.customer).count(), 1)
+
     def test_newly_unavailable_date_notifies_customers_with_active_bookings(self):
         event_date = datetime.date.today() + datetime.timedelta(days=45)
         booking = Booking.objects.create(
@@ -216,7 +258,10 @@ class BookingCapacityValidationTestCase(TestCase):
         ).exists())
 
     def test_booking_rejects_listing_without_active_provider(self):
+        self.provider_user.is_active = False
+        self.provider_user.save(update_fields=['is_active'])
         orphaned_listing = Venue.objects.create(
+            owner=self.owner_profile,
             title='Orphaned Approved Venue',
             category='WEDDING',
             location='Nyeri County, Kenya',
@@ -474,13 +519,14 @@ class BookingCapacityValidationTestCase(TestCase):
 
     def test_authoritative_backend_pricing_overrides_client_submitted_price(self):
         """6. Verify backend overrides manipulated client prices with authoritative listing rates."""
+        event_date = (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
         # Venue price_per_day is 50,000. Customer submits manipulated total_price: 1.00
         venue_payload = {
             'customer': self.customer.id,
             'venue': self.venue.id,
             'event_title': 'Manipulated Venue Price Booking',
             'event_type': 'Wedding Reception',
-            'event_date': '2026-11-28',
+            'event_date': event_date,
             'guest_count': 50,
             'total_price': 1.00
         }
@@ -512,7 +558,7 @@ class BookingCapacityValidationTestCase(TestCase):
             'vendor': vendor_profile.id,
             'event_title': 'Manipulated Vendor Price Booking',
             'event_type': 'Corporate Gala',
-            'event_date': '2026-11-29',
+            'event_date': event_date,
             'guest_count': 30,
             'total_price': 9.99
         }
@@ -934,12 +980,15 @@ class BookingCapacityValidationTestCase(TestCase):
 
     def test_verified_listing_booking_is_not_gated_by_owner_documents(self):
         """Approved listings are bookable regardless of owner document status."""
+        first_event_date = (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
+        second_event_date = (datetime.date.today() + datetime.timedelta(days=31)).isoformat()
+        third_event_date = (datetime.date.today() + datetime.timedelta(days=32)).isoformat()
         # A. Venue owner with NO documents uploaded
         res_ok_no_docs = self.client.post('/api/bookings/', {
             'customer': self.customer.id,
             'venue': self.venue.id,
             'event_type': 'Wedding Reception',
-            'event_date': '2026-11-28',
+            'event_date': first_event_date,
             'guest_count': 50
         }, format='json')
         self.assertEqual(res_ok_no_docs.status_code, status.HTTP_201_CREATED)
@@ -958,7 +1007,7 @@ class BookingCapacityValidationTestCase(TestCase):
             'customer': self.customer.id,
             'venue': self.venue.id,
             'event_type': 'Wedding Reception',
-            'event_date': '2026-11-29',
+            'event_date': second_event_date,
             'guest_count': 50
         }, format='json')
         self.assertEqual(res_expired.status_code, status.HTTP_201_CREATED, res_expired.data)
@@ -976,7 +1025,7 @@ class BookingCapacityValidationTestCase(TestCase):
             'customer': self.customer.id,
             'venue': self.venue.id,
             'event_type': 'Wedding Reception',
-            'event_date': '2026-11-30',
+            'event_date': third_event_date,
             'guest_count': 50
         }, format='json')
         self.assertEqual(res_now_valid.status_code, status.HTTP_201_CREATED)

@@ -43,6 +43,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   const [endTime, setEndTime] = useState('22:00');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const bookingSubmissionId = React.useRef(crypto.randomUUID());
 
   const [contactName, setContactName] = useState(
     [currentUser.first_name, currentUser.last_name].filter(Boolean).join(' ')
@@ -54,8 +55,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
     // Track booking form opening event
     ApiService.trackInteraction({
       event_type: 'BOOKING_FORM_OPEN',
-      user: currentUser?.id,
-      listing_type: venue ? 'VENUE' : (vendor ? 'VENDOR' : undefined),
+      listing_type: venue ? venue.listing_type : (vendor ? 'VENDOR' : undefined),
       venue: venue?.id,
       vendor: vendor?.id,
       category: venue?.category || vendor?.vendor_type,
@@ -135,7 +135,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
         guest_count: Number(guestCount) || 0,
         total_price: Number(defaultPrice),
         notes: combinedNotes,
-      });
+      }, bookingSubmissionId.current);
 
       toast.success('Booking request sent successfully!');
       onSuccess(created);

@@ -6,7 +6,7 @@ from rest_framework.decorators import api_view, action, permission_classes, auth
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from .permissions import IsAuthenticatedCustomer
 from django.contrib.auth import authenticate
-from django.db import transaction
+from django.db import DatabaseError, IntegrityError, transaction
 from django.db.models import Count, Prefetch, Q, Sum
 from .models import (
     User, VendorProfile, VenueOwnerProfile, Venue, PortfolioImage, Booking, Review, EmailOTP, Message, Event, EventPlannedListing, EventService,
@@ -22,7 +22,7 @@ from .serializers import (
 )
 from .services.reminder_service import evaluate_and_generate_reminders
 from .services import mpesa as mpesa_service
-from .location_utils import nyeri_county_location_filter
+from .location_utils import is_nyeri_county_location, nyeri_county_location_filter
 from django.core.mail import send_mail
 from django.core import signing
 from django.core.validators import validate_email
@@ -41,18 +41,23 @@ from django.core.files.storage import default_storage
 from rest_framework.parsers import MultiPartParser, FormParser
 from .services import payouts as payout_service
 from .realtime import publish_realtime_event
+from .catalog import get_public_catalog_queryset as _get_public_catalog_queryset
 from .ml.recommender import (
     get_venue_recommendations as compute_venue_recommendations,
     get_vendor_recommendations as compute_vendor_recommendations,
     get_service_recommendations as compute_service_recommendations,
 )
+from .ml.marketplace_recommender import recommend_for_customer
 # from .ml.fraud_detector import create_fraud_alert
 
-def get_venue_recommendations(user=None, limit=6, preferences=None):
+logger = logging.getLogger(__name__)
+
+def get_venue_recommendations(user=None, limit=6, preferences=None, candidate_venues=None):
     return compute_venue_recommendations(
         customer=user,
         preferences=preferences,
         top_k=limit,
+        candidate_venues=candidate_venues,
     )
 
 def get_vendor_recommendations(user=None, limit=6, preferences=None):
@@ -101,29 +106,62 @@ def _reset_preapproved_listings(profile, profile_field):
         listing.save(update_fields=['approval_status', 'is_verified'])
 
 
-def _get_public_catalog_queryset(queryset=None, include_unavailable=False):
-    queryset = queryset if queryset is not None else Venue.objects.all()
-
-    public_queryset = queryset.filter(
-        approval_status='APPROVED',
-        is_verified=True
-    ).filter(
-        Q(
-            owner__is_verified=True,
-            owner__verification_status='APPROVED',
-            owner__user__is_active=True,
-        ) |
-        Q(
-            vendor__is_verified=True,
-            vendor__verification_status='APPROVED',
-            vendor__user__is_active=True,
-        )
-    ).filter(
-        nyeri_county_location_filter()
+def _record_booking_interaction(
+    booking,
+    event_type,
+    *,
+    session_id='',
+    old_status=None,
+    new_status=None,
+):
+    status_key = f':{old_status}:{new_status}' if event_type == 'BOOKING_STATUS_CHANGE' else ''
+    event_id = uuid.uuid5(
+        uuid.NAMESPACE_URL,
+        f'locyfy:booking:{booking.pk}:{event_type}{status_key}',
     )
-    if not include_unavailable:
-        public_queryset = public_queryset.filter(is_available=True)
-    return public_queryset
+
+    try:
+        with transaction.atomic():
+            customer = booking.customer
+            venue = booking.venue
+            vendor = booking.vendor if venue is None else None
+            customer_id = (
+                customer.pk
+                if customer.is_active
+                and customer.role == 'CUSTOMER'
+                and customer.is_customer
+                else None
+            )
+            listing_type = (
+                venue.listing_type if venue
+                else ('VENDOR' if vendor else None)
+            )
+            metadata = {'booking_id': booking.pk, 'event_type': booking.event_type}
+            if event_type == 'BOOKING_STATUS_CHANGE':
+                metadata.update({'old_status': old_status, 'new_status': new_status})
+            UserInteraction.objects.get_or_create(
+                client_event_id=event_id,
+                defaults={
+                    'event_type': event_type,
+                    'user_id': customer_id,
+                    'session_id': session_id[:64] if session_id else None,
+                    'listing_type': listing_type,
+                    'venue': venue,
+                    'vendor': vendor,
+                    'category': (
+                        venue.category if venue
+                        else (vendor.vendor_type if vendor else None)
+                    ),
+                    'source': 'BOOKING',
+                    'metadata': metadata,
+                },
+            )
+    except DatabaseError:
+        logger.exception(
+            'Could not record %s interaction for booking ID %s',
+            event_type,
+            booking.pk,
+        )
 
 
 def _get_date_availability_data(
@@ -1248,47 +1286,111 @@ class BookingViewSet(viewsets.ModelViewSet):
 
         return queryset
 
-    def perform_create(self, serializer):
-        serializer.save(customer=self.request.user)
+    def perform_create(self, serializer, *, client_submission_id=None):
+        serializer.save(
+            customer=self.request.user,
+            client_submission_id=client_submission_id,
+        )
+
+    @staticmethod
+    def _booking_submission_matches(booking, submitted_fields):
+        return all(
+            field == 'customer' or getattr(booking, field) == value
+            for field, value in submitted_fields.items()
+        )
 
     def create(self, request, *args, **kwargs):
-        from django.db import transaction
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        with transaction.atomic():
-            self.perform_create(serializer)
-            booking_obj = serializer.instance
-            listing_name = _get_booking_listing_name(booking_obj)
-            for provider in _get_booking_provider_users(booking_obj):
-                Notification.objects.create(
-                    user=provider,
-                    booking=booking_obj,
-                    title='New booking request',
-                    message=f'{booking_obj.customer.get_full_name() or booking_obj.customer.username} requested {listing_name}.',
-                    target_tab='bookings',
-                    notification_type='BOOKING_UPDATE',
-                )
-            _notify_admins(
-                title='New booking received',
-                message=f'A booking request for {listing_name} was submitted by {booking_obj.customer.username}.',
-                target_tab='bookings',
-                booking=booking_obj,
-                exclude_user_id=request.user.id if is_admin_user(request) else None,
-            )
+        raw_submission_id = request.headers.get('Idempotency-Key')
+        client_submission_id = None
+        if raw_submission_id:
             try:
-                session_id = request.headers.get('X-Session-Id') or request.COOKIES.get('locyfy_session_id') or ''
-                UserInteraction.objects.create(
-                    event_type='BOOKING_SUBMITTED',
-                    user=booking_obj.customer,
-                    session_id=session_id[:64] if session_id else None,
-                    listing_type='VENUE' if booking_obj.venue else ('VENDOR' if booking_obj.vendor else None),
-                    venue=booking_obj.venue,
-                    vendor=booking_obj.vendor,
-                    category=booking_obj.venue.category if booking_obj.venue else (booking_obj.vendor.vendor_type if booking_obj.vendor else None),
-                    metadata={'booking_id': booking_obj.id, 'event_type': booking_obj.event_type}
+                client_submission_id = uuid.UUID(raw_submission_id)
+            except (TypeError, ValueError, AttributeError):
+                return Response(
+                    {'error': 'Idempotency-Key must be a valid UUID.'},
+                    status=status.HTTP_400_BAD_REQUEST,
                 )
-            except Exception:
-                pass
+
+        serializer = self.get_serializer(data=request.data)
+        if client_submission_id:
+            existing = Booking.objects.filter(
+                client_submission_id=client_submission_id
+            ).first()
+            if existing:
+                if existing.customer_id != request.user.id:
+                    return Response(
+                        {'error': 'Idempotency-Key was already used for a different booking request.'},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                submitted_fields = serializer.to_internal_value(request.data)
+                if self._booking_submission_matches(existing, submitted_fields):
+                    return Response(
+                        self.get_serializer(existing).data,
+                        status=status.HTTP_200_OK,
+                    )
+                return Response(
+                    {'error': 'Idempotency-Key was already used for a different booking request.'},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+        serializer.is_valid(raise_exception=True)
+        try:
+            with transaction.atomic():
+                self.perform_create(
+                    serializer,
+                    client_submission_id=client_submission_id,
+                )
+                booking_obj = serializer.instance
+                listing_name = _get_booking_listing_name(booking_obj)
+                for provider in _get_booking_provider_users(booking_obj):
+                    Notification.objects.create(
+                        user=provider,
+                        booking=booking_obj,
+                        title='New booking request',
+                        message=f'{booking_obj.customer.get_full_name() or booking_obj.customer.username} requested {listing_name}.',
+                        target_tab='bookings',
+                        notification_type='BOOKING_UPDATE',
+                    )
+                _notify_admins(
+                    title='New booking received',
+                    message=f'A booking request for {listing_name} was submitted by {booking_obj.customer.username}.',
+                    target_tab='bookings',
+                    booking=booking_obj,
+                    exclude_user_id=request.user.id if is_admin_user(request) else None,
+                )
+                session_id = (
+                    request.headers.get('X-Session-Id')
+                    or request.COOKIES.get('locyfy_session_id')
+                    or ''
+                )
+                _record_booking_interaction(
+                    booking_obj,
+                    'BOOKING_SUBMITTED',
+                    session_id=session_id,
+                )
+        except IntegrityError:
+            if not client_submission_id:
+                raise
+            existing = Booking.objects.filter(
+                client_submission_id=client_submission_id
+            ).first()
+            if not existing:
+                raise
+            if (
+                existing.customer_id == request.user.id
+                and self._booking_submission_matches(
+                    existing,
+                    serializer.validated_data,
+                )
+            ):
+                return Response(
+                    self.get_serializer(existing).data,
+                    status=status.HTTP_200_OK,
+                )
+            return Response(
+                {'error': 'Idempotency-Key was already used for a different booking request.'},
+                status=status.HTTP_409_CONFLICT,
+            )
         transaction.on_commit(
             lambda: self._run_fraud_detection(booking_obj)
         )
@@ -1450,20 +1552,18 @@ class BookingViewSet(viewsets.ModelViewSet):
                 booking.save()
                 if new_status == 'CANCELLED':
                     payout_service.flag_booking_payments_for_reconciliation(booking)
-                try:
-                    session_id = request.headers.get('X-Session-Id') or request.COOKIES.get('locyfy_session_id') or ''
-                    UserInteraction.objects.create(
-                        event_type='BOOKING_STATUS_CHANGE',
-                        user=booking.customer,
-                        session_id=session_id[:64] if session_id else None,
-                        listing_type='VENUE' if booking.venue else ('VENDOR' if booking.vendor else None),
-                        venue=booking.venue,
-                        vendor=booking.vendor,
-                        category=booking.venue.category if booking.venue else (booking.vendor.vendor_type if booking.vendor else None),
-                        metadata={'booking_id': booking.id, 'old_status': old_status, 'new_status': new_status}
-                    )
-                except Exception:
-                    pass
+                session_id = (
+                    request.headers.get('X-Session-Id')
+                    or request.COOKIES.get('locyfy_session_id')
+                    or ''
+                )
+                _record_booking_interaction(
+                    booking,
+                    'BOOKING_STATUS_CHANGE',
+                    session_id=session_id,
+                    old_status=old_status,
+                    new_status=new_status,
+                )
                 if acting_user_id != booking.customer_id:
                     listing_name = _get_booking_listing_name(booking)
                     Notification.objects.create(
@@ -3063,14 +3163,8 @@ def parse_date_range(request):
 
 def get_actor_user(request):
     user = getattr(request, 'user', None)
-    if user and user.is_authenticated:
+    if user and user.is_authenticated and getattr(user, 'is_active', False):
         return user
-    uid = request.headers.get('X-User-Id') or request.query_params.get('user_id')
-    if uid:
-        try:
-            return User.objects.get(pk=int(uid))
-        except (User.DoesNotExist, ValueError):
-            return None
     return None
 
 
@@ -3135,6 +3229,7 @@ def upload_listing_image(request):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def track_user_interaction(request):
+    """A supplied client UUID deduplicates identical retries, not distinct activity."""
     data = request.data.copy() if hasattr(request.data, 'copy') else dict(request.data)
     event_type = data.get('event_type')
 
@@ -3149,15 +3244,28 @@ def track_user_interaction(request):
     if event_type not in allowed_public_events:
         return Response({'error': f"Invalid or non-public event type '{event_type}'."}, status=status.HTTP_400_BAD_REQUEST)
 
-    actor = get_actor_user(request)
-    session_id = data.get('session_id') or request.headers.get('X-Session-Id') or request.COOKIES.get('locyfy_session_id') or ''
+    authenticated_user = get_actor_user(request)
+    actor = (
+        authenticated_user
+        if authenticated_user
+        and authenticated_user.role == 'CUSTOMER'
+        and authenticated_user.is_customer
+        else None
+    )
+    raw_session_id = (
+        data.get('session_id')
+        or request.headers.get('X-Session-Id')
+        or request.COOKIES.get('locyfy_session_id')
+        or ''
+    )
+    session_id = raw_session_id if isinstance(raw_session_id, str) else ''
 
     if event_type == 'RECOMMENDATION_FEEDBACK':
         metadata = data.get('metadata')
         feedback = metadata.get('feedback') if isinstance(metadata, dict) else None
-        if not request.user.is_authenticated:
+        if actor is None:
             return Response(
-                {'error': 'Log in to submit recommendation feedback.'},
+                {'error': 'An active customer account is required to submit recommendation feedback.'},
                 status=status.HTTP_403_FORBIDDEN,
             )
         if feedback not in ('RELEVANT', 'NOT_RELEVANT'):
@@ -3173,25 +3281,34 @@ def track_user_interaction(request):
 
     venue_id = data.get('venue')
     vendor_id = data.get('vendor')
+    if venue_id not in (None, '') and vendor_id not in (None, ''):
+        return Response(
+            {'error': 'An interaction may reference only one listing.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
     venue = None
     vendor = None
-    listing_type = data.get('listing_type')
 
-    if venue_id:
+    if venue_id not in (None, ''):
         try:
             venue = Venue.objects.get(pk=int(venue_id))
-            listing_type = 'VENUE'
-        except (Venue.DoesNotExist, ValueError):
+        except (Venue.DoesNotExist, ValueError, TypeError):
             return Response({'error': 'Referenced venue does not exist.'}, status=status.HTTP_400_BAD_REQUEST)
 
-    if vendor_id:
+    if vendor_id not in (None, ''):
         try:
             vendor = VendorProfile.objects.get(pk=int(vendor_id))
-            listing_type = 'VENDOR'
-        except (VendorProfile.DoesNotExist, ValueError):
+        except (VendorProfile.DoesNotExist, ValueError, TypeError):
             return Response({'error': 'Referenced vendor does not exist.'}, status=status.HTTP_400_BAD_REQUEST)
 
+    listing_type = (
+        venue.listing_type if venue
+        else ('VENDOR' if vendor else None)
+    )
     category = data.get('category')
+    if not isinstance(category, str):
+        category = None
     if not category:
         if venue:
             category = venue.category
@@ -3199,65 +3316,62 @@ def track_user_interaction(request):
             category = vendor.vendor_type
 
     raw_query = data.get('search_query', '')
-    normalized_query = (raw_query.strip()[:200]) if raw_query else ''
-
+    normalized_query = raw_query.strip()[:200] if isinstance(raw_query, str) else ''
+    raw_location = data.get('location_filter')
+    location_filter = raw_location.strip()[:100] if isinstance(raw_location, str) else ''
+    raw_source = data.get('source')
+    source = raw_source.strip()[:100] if isinstance(raw_source, str) else ''
+    metadata = data.get('metadata') if isinstance(data.get('metadata'), dict) else {}
     if event_type == 'RECOMMENDATION_FEEDBACK':
-        feedback_lookup = {
-            'user': actor,
-            'event_type': event_type,
-            'venue': venue,
-            'vendor': vendor,
-        }
-        interaction, created = UserInteraction.objects.update_or_create(
-            **feedback_lookup,
-            defaults={
-                'session_id': session_id[:64] if session_id else None,
-                'listing_type': listing_type,
-                'category': category[:100] if category else None,
-                'search_query': normalized_query or None,
-                'location_filter': (data.get('location_filter') or '')[:100] or None,
-                'source': 'CUSTOMER_RECOMMENDATION',
-                'metadata': {'feedback': feedback},
-                'timestamp': timezone.now(),
-            },
+        source = 'CUSTOMER_RECOMMENDATION'
+        metadata = {'feedback': feedback}
+
+    raw_event_id = request.headers.get('Idempotency-Key') or data.get('client_event_id')
+    client_event_id = None
+    if raw_event_id not in (None, ''):
+        try:
+            client_event_id = uuid.UUID(str(raw_event_id))
+        except (ValueError, TypeError, AttributeError):
+            return Response(
+                {'error': 'client_event_id must be a valid UUID.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+    interaction_fields = {
+        'event_type': event_type,
+        'user_id': actor.pk if actor else None,
+        'session_id': session_id[:64] if session_id else None,
+        'listing_type': listing_type,
+        'venue_id': venue.pk if venue else None,
+        'vendor_id': vendor.pk if vendor else None,
+        'category': category[:100] if category else None,
+        'search_query': normalized_query or None,
+        'location_filter': location_filter or None,
+        'source': source or None,
+        'metadata': metadata,
+    }
+
+    if client_event_id:
+        interaction, created = UserInteraction.objects.get_or_create(
+            client_event_id=client_event_id,
+            defaults=interaction_fields,
         )
-        return Response(
-            UserInteractionSerializer(interaction).data,
-            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
-        )
+        if not created and any(
+            getattr(interaction, field) != value
+            for field, value in interaction_fields.items()
+        ):
+            return Response(
+                {'error': 'Idempotency key was already used for a different interaction.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+    else:
+        interaction = UserInteraction.objects.create(**interaction_fields)
+        created = True
 
-    if event_type in ['LISTING_VIEW', 'SEARCH', 'BOOKING_FORM_OPEN']:
-        recent_cutoff = timezone.now() - timedelta(seconds=10)
-        dup_filter = Q(event_type=event_type, timestamp__gte=recent_cutoff)
-        if actor:
-            dup_filter &= Q(user=actor)
-        elif session_id:
-            dup_filter &= Q(session_id=session_id)
-        if venue:
-            dup_filter &= Q(venue=venue)
-        if vendor:
-            dup_filter &= Q(vendor=vendor)
-        if normalized_query:
-            dup_filter &= Q(search_query=normalized_query)
-
-        if UserInteraction.objects.filter(dup_filter).exists():
-            return Response({'status': 'deduplicated', 'message': 'Duplicate interaction ignored.'}, status=status.HTTP_200_OK)
-
-    interaction = UserInteraction.objects.create(
-        event_type=event_type,
-        user=actor,
-        session_id=session_id[:64] if session_id else None,
-        listing_type=listing_type,
-        venue=venue,
-        vendor=vendor,
-        category=category[:100] if category else None,
-        search_query=normalized_query or None,
-        location_filter=(data.get('location_filter') or '')[:100] or None,
-        source=(data.get('source') or '')[:100] or None,
-        metadata=data.get('metadata') if isinstance(data.get('metadata'), dict) else {}
+    return Response(
+        UserInteractionSerializer(interaction).data,
+        status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
     )
-
-    return Response(UserInteractionSerializer(interaction).data, status=status.HTTP_201_CREATED)
 
 
 def compute_daily_breakdown(interactions_qs, bookings_qs, start_dt, end_dt):
@@ -3844,6 +3958,71 @@ def export_venue_owner_analytics_csv(request, owner_id):
 # ML RECOMMENDATIONS ENDPOINTS
 # ==============================================================================
 
+def _recommendation_filter_number(request, name):
+    raw = request.query_params.get(name)
+    if raw is None or str(raw).strip() == '':
+        return None
+    try:
+        value = Decimal(str(raw).strip())
+    except (TypeError, ValueError, ArithmeticError):
+        raise DjangoValidationError(f'{name} must be a valid number.')
+    if not value.is_finite():
+        raise DjangoValidationError(f'{name} must be a finite number.')
+    if value < 0:
+        raise DjangoValidationError(f'{name} cannot be negative.')
+    return value
+
+
+def _apply_recommendation_hard_filters(queryset, request, listing_type):
+    category = request.query_params.get('category', '').strip()
+    location = request.query_params.get('location', '').strip()
+    guest_count = request.query_params.get('guest_count', '').strip()
+    min_budget = _recommendation_filter_number(request, 'min_budget')
+    max_budget = _recommendation_filter_number(request, 'max_budget')
+
+    if min_budget is not None and max_budget is not None and min_budget > max_budget:
+        raise DjangoValidationError('min_budget cannot be greater than max_budget.')
+
+    if category and category.upper() != 'ALL':
+        queryset = queryset.filter(category=category)
+
+    if location and location.upper() != 'ALL':
+        if not is_nyeri_county_location(location):
+            raise DjangoValidationError('location must be within Nyeri County.')
+        queryset = queryset.filter(location__iexact=location)
+
+    if guest_count:
+        try:
+            guests = int(guest_count)
+        except (TypeError, ValueError):
+            raise DjangoValidationError('guest_count must be a whole number.')
+        if guests < 0:
+            raise DjangoValidationError('guest_count cannot be negative.')
+        if guests > 0:
+            queryset = queryset.filter(capacity__gte=guests)
+
+    if listing_type == 'VENUE':
+        price_basis = request.query_params.get('price_basis', 'daily').strip().lower()
+        if price_basis not in ('daily', 'hourly', ''):
+            raise DjangoValidationError('price_basis must be daily or hourly.')
+        price_field = 'price_per_hour' if price_basis == 'hourly' else 'price_per_day'
+        if price_basis == 'hourly':
+            queryset = queryset.exclude(price_per_hour__isnull=True)
+        if min_budget is not None:
+            queryset = queryset.filter(**{f'{price_field}__gte': min_budget})
+        if max_budget is not None:
+            queryset = queryset.filter(**{f'{price_field}__lte': max_budget})
+    else:
+        if request.query_params.get('price_basis', '').strip():
+            raise DjangoValidationError('price_basis only applies to venue recommendations.')
+        if min_budget is not None:
+            queryset = queryset.filter(price_per_day__gte=min_budget)
+        if max_budget is not None:
+            queryset = queryset.filter(price_per_day__lte=max_budget)
+
+    return queryset
+
+
 @api_view(['GET'])
 def venue_recommendations(request):
     """
@@ -3851,6 +4030,14 @@ def venue_recommendations(request):
     Returns personalized venue recommendations for the current user (or cold-start fallback).
     """
     user = request.user if request.user and request.user.is_authenticated else None
+    customer = (
+        user
+        if user
+        and user.role == 'CUSTOMER'
+        and user.is_customer
+        and user.is_active
+        else None
+    )
     try:
         limit = int(request.query_params.get('limit', 6))
     except (ValueError, TypeError):
@@ -3858,11 +4045,88 @@ def venue_recommendations(request):
 
     query = request.query_params.get('query', '').strip()[:200]
     try:
-        recs = get_venue_recommendations(
-            user=user,
-            limit=limit,
-            preferences={'query': query} if query else None,
+        filtered_venues = _apply_recommendation_hard_filters(
+            _get_public_catalog_queryset().filter(listing_type='VENUE').select_related('owner', 'vendor'),
+            request,
+            'VENUE',
         )
+        if settings.LOCYFY_MARKETPLACE_RECOMMENDER_ENABLED:
+            preferences = {
+                key: request.query_params.get(key, '').strip()[:200]
+                for key in (
+                    'query',
+                    'event_type',
+                    'location',
+                    'category',
+                    'guest_count',
+                    'price_basis',
+                    'venue_budget',
+                    'vendor_budget',
+                    'overall_budget',
+                    'budget',
+                )
+                if request.query_params.get(key, '').strip()
+            }
+            if request.query_params.get('min_budget', '').strip():
+                preferences['venue_budget'] = request.query_params.get('min_budget', '').strip()[:200]
+            if request.query_params.get('max_budget', '').strip():
+                preferences['venue_budget_max'] = request.query_params.get('max_budget', '').strip()[:200]
+            if request.query_params.get('min_budget', '').strip() or request.query_params.get('max_budget', '').strip():
+                min_value = _recommendation_filter_number(request, 'min_budget')
+                max_value = _recommendation_filter_number(request, 'max_budget')
+                values = [value for value in (min_value, max_value) if value is not None]
+                preferences['venue_budget'] = str(sum(values) / len(values))
+            customer_id = customer.id if customer else None
+            recs = recommend_for_customer(
+                customer_id=customer_id,
+                listing_type='VENUE',
+                preferences=preferences,
+                top_k=limit,
+                candidate_listing_ids=list(filtered_venues.values_list('id', flat=True)),
+            )
+            recs = [
+                {
+                    'venue': recommendation['listing'],
+                    'match_score': recommendation['score'],
+                    'is_cold_start': recommendation['is_cold_start'],
+                    'recommendation_type': recommendation['source'].upper(),
+                }
+                for recommendation in recs
+            ]
+        else:
+            content_preferences = {
+                key: request.query_params.get(key, '').strip()[:200]
+                for key in (
+                    'query',
+                    'event_type',
+                    'location',
+                    'category',
+                    'guest_count',
+                )
+                if request.query_params.get(key, '').strip()
+            }
+            min_budget_raw = request.query_params.get('min_budget', '').strip()
+            max_budget_raw = request.query_params.get('max_budget', '').strip()
+            try:
+                range_values = [
+                    float(value)
+                    for value in (min_budget_raw, max_budget_raw)
+                    if value
+                ]
+                if range_values:
+                    content_preferences['venue_budget'] = str(
+                        sum(range_values) / len(range_values)
+                    )
+            except (TypeError, ValueError):
+                pass
+            recs = get_venue_recommendations(
+                user=customer,
+                limit=limit,
+                preferences=content_preferences or None,
+                candidate_venues=filtered_venues,
+            )
+    except DjangoValidationError as exc:
+        return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
     except Exception as exc:
         return Response(
             {'error': f'Failed to compute venue recommendations: {str(exc)}'},
@@ -3886,22 +4150,76 @@ def venue_recommendations(request):
 @api_view(['GET'])
 def service_recommendations(request):
     query = request.query_params.get('query', '').strip()[:200]
-    if not query:
-        return Response({'results': []})
-
+    user = request.user if request.user and request.user.is_authenticated else None
+    customer = (
+        user
+        if user
+        and user.role == 'CUSTOMER'
+        and user.is_customer
+        and user.is_active
+        else None
+    )
     try:
         limit = int(request.query_params.get('limit', 6))
     except (ValueError, TypeError):
         limit = 6
 
-    services = _get_public_catalog_queryset().filter(
-        listing_type='SERVICE'
-    ).select_related('owner', 'vendor').order_by('id')
+    try:
+        preferences = {
+            key: request.query_params.get(key, '').strip()[:200]
+            for key in (
+                'query',
+                'event_type',
+                'location',
+                'category',
+                'guest_count',
+            )
+            if request.query_params.get(key, '').strip()
+        }
+        services = _apply_recommendation_hard_filters(
+            _get_public_catalog_queryset().filter(listing_type='SERVICE').select_related('owner', 'vendor'),
+            request,
+            'SERVICE',
+        )
+    except DjangoValidationError as exc:
+        return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+    if settings.LOCYFY_MARKETPLACE_RECOMMENDER_ENABLED:
+        customer_id = customer.id if customer else None
+        try:
+            recs = recommend_for_customer(
+                customer_id=customer_id,
+                listing_type='SERVICE',
+                preferences=preferences,
+                top_k=limit,
+                candidate_listing_ids=list(services.values_list('id', flat=True)),
+            )
+        except Exception as exc:
+            return Response(
+                {'error': f'Failed to compute service recommendations: {str(exc)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+        results = []
+        for recommendation in recs:
+            service_data = dict(VenueSerializer(
+                recommendation['listing'],
+                context={'request': request},
+            ).data)
+            service_data.update({
+                'match_score': recommendation['score'],
+                'is_cold_start': recommendation['is_cold_start'],
+                'recommendation_type': recommendation['source'].upper(),
+            })
+            results.append(service_data)
+        return Response({'results': results})
 
     try:
         recs = compute_service_recommendations(
             services=services,
             query=query,
+            customer=customer,
+            preferences=preferences,
             top_k=limit,
         )
     except Exception as exc:
@@ -3918,7 +4236,7 @@ def service_recommendations(request):
         ).data)
         service_data.update({
             'match_score': recommendation['match_score'],
-            'is_cold_start': False,
+            'is_cold_start': bool(recommendation.get('is_cold_start', False)),
             'recommendation_type': 'SERVICE',
         })
         results.append(service_data)

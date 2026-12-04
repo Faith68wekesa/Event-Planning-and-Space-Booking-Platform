@@ -26,6 +26,10 @@ def env_list(name, default=''):
 
 
 DEBUG = env_bool('DEBUG', True)
+LOCYFY_MARKETPLACE_RECOMMENDER_ENABLED = env_bool(
+    'LOCYFY_MARKETPLACE_RECOMMENDER_ENABLED',
+    False,
+)
 DEVELOPMENT_SECRET_KEY = 'django-insecure-event-platform-key-for-dev-objective-1'
 SECRET_KEY = os.getenv('SECRET_KEY') or (DEVELOPMENT_SECRET_KEY if DEBUG else '')
 ALLOWED_HOSTS = env_list('ALLOWED_HOSTS', '*' if DEBUG else '')
@@ -281,6 +285,7 @@ CORS_ALLOW_HEADERS = list(default_headers) + [
     "x-user-id",
     "authorization",
     "x-session-id",
+    "idempotency-key",
 ]
 
 if not DEBUG:

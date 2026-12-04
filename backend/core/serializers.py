@@ -630,11 +630,11 @@ class UserInteractionSerializer(serializers.ModelSerializer):
     class Meta:
         model = UserInteraction
         fields = [
-            'id', 'event_type', 'user', 'session_id', 'listing_type',
+            'id', 'event_type', 'user', 'session_id', 'client_event_id', 'listing_type',
             'venue', 'vendor', 'category', 'search_query', 'location_filter',
             'source', 'metadata', 'timestamp'
         ]
-        read_only_fields = ['id', 'timestamp']
+        read_only_fields = ['id', 'user', 'client_event_id', 'timestamp']
 
     def validate_search_query(self, value):
         if value:

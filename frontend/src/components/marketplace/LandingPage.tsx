@@ -46,7 +46,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onExploreServices,
   onSelectVenue,
   onBookVenue,
-  currentUser,
 }) => {
   const [spaces, setSpaces] = useState<Venue[]>([]);
   const [services, setServices] = useState<Venue[]>([]);
@@ -108,7 +107,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       event_type: 'CATEGORY_INTEREST',
       category: cat,
       source: 'landing_quick_tag',
-      user: currentUser?.id,
     });
     onSearch({
       ...filters,

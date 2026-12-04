@@ -2,6 +2,34 @@ import React, { useState } from 'react';
 import type { EventItem } from '../../types';
 import { X } from 'lucide-react';
 
+const EVENT_LOCATION_OPTIONS = [
+  'Nyeri County, Kenya',
+  'Nyeri',
+  'Karatina',
+  'Othaya',
+  'Mukurwe-ini',
+  'Chaka',
+  'Kiganjo',
+  'Mweiga',
+  'Endarasha',
+  'Naro Moru',
+  'Ihururu',
+  'Giakanja',
+  'Wamagana',
+  'Gakindu',
+];
+
+const EVENT_TYPE_OPTIONS = [
+  'Graduation',
+  'Birthday',
+  'Wedding',
+  'Corporate / Meeting',
+  'Anniversary',
+  'Conference',
+  'Baby Shower',
+  'Other',
+];
+
 interface EventFormModalProps {
   initialEvent?: EventItem | null;
   isOpen: boolean;
@@ -18,11 +46,25 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
   const isEditing = Boolean(initialEvent && initialEvent.id);
 
   const [name, setName] = useState(initialEvent?.name || '');
-  const [eventType, setEventType] = useState(initialEvent?.event_type || 'Graduation');
+  const initialEventType = initialEvent?.event_type?.trim() || 'Graduation';
+  const [eventType, setEventType] = useState(
+    EVENT_TYPE_OPTIONS.includes(initialEventType) ? initialEventType : 'Other'
+  );
+  const [customEventType, setCustomEventType] = useState(
+    initialEventType === 'Other'
+      ? 'Other'
+      : EVENT_TYPE_OPTIONS.includes(initialEventType) ? '' : initialEventType
+  );
   const [date, setDate] = useState(initialEvent?.date || '');
   const [startTime, setStartTime] = useState(initialEvent?.start_time || '');
   const [endTime, setEndTime] = useState(initialEvent?.end_time || '');
-  const [location, setLocation] = useState(initialEvent?.location || '');
+  const initialLocation = initialEvent?.location?.trim() || '';
+  const [locationChoice, setLocationChoice] = useState(
+    EVENT_LOCATION_OPTIONS.includes(initialLocation) ? initialLocation : initialLocation ? 'OTHER' : ''
+  );
+  const [customLocation, setCustomLocation] = useState(
+    initialLocation && !EVENT_LOCATION_OPTIONS.includes(initialLocation) ? initialLocation : ''
+  );
   const [guestCount, setGuestCount] = useState<number | ''>(
     initialEvent ? initialEvent.expected_guest_count : ''
   );
@@ -44,7 +86,8 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
       setError('Event Name is required.');
       return;
     }
-    if (!eventType.trim()) {
+    const selectedEventType = eventType === 'Other' ? customEventType.trim() : eventType.trim();
+    if (!selectedEventType) {
       setError('Event Type is required.');
       return;
     }
@@ -52,7 +95,8 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
       setError('Event Date is required.');
       return;
     }
-    if (!location.trim()) {
+    const location = locationChoice === 'OTHER' ? customLocation.trim() : locationChoice;
+    if (!location) {
       setError('Location is required.');
       return;
     }
@@ -68,11 +112,11 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
     setSubmitting(true);
     const success = await onSubmit({
       name: name.trim(),
-      event_type: eventType.trim(),
+      event_type: selectedEventType,
       date,
       start_time: startTime || null,
       end_time: endTime || null,
-      location: location.trim(),
+      location,
       expected_guest_count: Number(guestCount),
       budget: Number(budget),
       description: description.trim(),
@@ -202,15 +246,29 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
                   boxSizing: 'border-box',
                 }}
               >
-                <option value="Graduation">Graduation</option>
-                <option value="Birthday">Birthday</option>
-                <option value="Wedding">Wedding</option>
-                <option value="Corporate / Meeting">Corporate / Meeting</option>
-                <option value="Anniversary">Anniversary</option>
-                <option value="Conference">Conference</option>
-                <option value="Baby Shower">Baby Shower</option>
-                <option value="Other">Other</option>
+                {EVENT_TYPE_OPTIONS.map((option) => (
+                  <option key={option} value={option}>{option}</option>
+                ))}
               </select>
+              {eventType === 'Other' && (
+                <input
+                  type="text"
+                  required
+                  placeholder="Enter event type"
+                  value={customEventType}
+                  onChange={(e) => setCustomEventType(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '10px 14px',
+                    borderRadius: '8px',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '0.9rem',
+                    outline: 'none',
+                    boxSizing: 'border-box',
+                    marginTop: '8px',
+                  }}
+                />
+              )}
             </div>
 
             <div>
@@ -264,14 +322,12 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
 
             <div>
               <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                Location (City/County) *
+                Event Location *
               </label>
-              <input
-                type="text"
+              <select
                 required
-                placeholder="Nyeri County"
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
+                value={locationChoice}
+                onChange={(e) => setLocationChoice(e.target.value)}
                 style={{
                   width: '100%',
                   padding: '10px 14px',
@@ -281,7 +337,32 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
                   outline: 'none',
                   boxSizing: 'border-box',
                 }}
-              />
+              >
+                <option value="">Select a region or locality</option>
+                {EVENT_LOCATION_OPTIONS.map((option) => (
+                  <option key={option} value={option}>{option}</option>
+                ))}
+                <option value="OTHER">Other region / locality</option>
+              </select>
+              {locationChoice === 'OTHER' && (
+                <input
+                  type="text"
+                  required
+                  placeholder="Enter event region or locality"
+                  value={customLocation}
+                  onChange={(e) => setCustomLocation(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '10px 14px',
+                    borderRadius: '8px',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '0.9rem',
+                    outline: 'none',
+                    boxSizing: 'border-box',
+                    marginTop: '8px',
+                  }}
+                />
+              )}
             </div>
           </div>
 

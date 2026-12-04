@@ -109,6 +109,17 @@ const getAuthHeaders = (extraHeaders: Record<string, string> = {}): Record<strin
   return headers;
 };
 
+const getInteractionAuthHeaders = (
+  extraHeaders: Record<string, string> = {}
+): Record<string, string> => {
+  const headers: Record<string, string> = { ...extraHeaders };
+  const token = getApiAuthToken();
+  if (token) {
+    headers['Authorization'] = `Token ${token}`;
+  }
+  return headers;
+};
+
 export interface ListingDateAvailability {
   date: string;
   available: boolean;
@@ -450,10 +461,14 @@ export const ApiService = {
     return fetchDateAvailability(`vendors/${vendorId}`, date);
   },
 
-  async createBooking(bookingData: Partial<Booking>): Promise<Booking> {
+  async createBooking(bookingData: Partial<Booking>, clientSubmissionId?: string): Promise<Booking> {
+    const headers = getAuthHeaders({ 'Content-Type': 'application/json' });
+    if (clientSubmissionId) {
+      headers['Idempotency-Key'] = clientSubmissionId;
+    }
     const res = await fetch(`${API_BASE}/bookings/`, {
       method: 'POST',
-      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      headers,
       body: JSON.stringify(bookingData),
     });
     if (res.ok) {
@@ -1499,17 +1514,27 @@ export const ApiService = {
   async trackInteraction(event: UserInteractionEvent): Promise<boolean> {
     try {
       const sessionId = this.getOrCreateSessionId();
+      const clientEventId = event.client_event_id || crypto.randomUUID();
       const payload: UserInteractionEvent = {
-        ...event,
+        event_type: event.event_type,
+        client_event_id: clientEventId,
         session_id: event.session_id || sessionId,
-        user: event.user !== undefined ? event.user : (currentUserId || null),
+        listing_type: event.listing_type,
+        venue: event.venue,
+        vendor: event.vendor,
+        category: event.category,
+        search_query: event.search_query,
+        location_filter: event.location_filter,
+        source: event.source,
+        metadata: event.metadata,
       };
 
       const res = await fetch(`${API_BASE}/analytics/track/`, {
         method: 'POST',
-        headers: getAuthHeaders({
+        headers: getInteractionAuthHeaders({
           'Content-Type': 'application/json',
           'X-Session-Id': sessionId,
+          'Idempotency-Key': clientEventId,
         }),
         body: JSON.stringify(payload),
       });
@@ -1601,12 +1626,17 @@ export const ApiService = {
     return `${API_BASE}/analytics/venue-owner/${ownerId}/export-csv/?${q.toString()}`;
   },
 
-  async getVenueRecommendations(query: string): Promise<(Venue & {
+  async getVenueRecommendations(query: string, filters: Record<string, string | number | undefined> = {}): Promise<(Venue & {
     match_score: number;
     is_cold_start: boolean;
     recommendation_type: string;
   })[]> {
     const params = new URLSearchParams({ query });
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value !== undefined && value !== '' && value !== 'ALL') {
+        params.append(key, String(value));
+      }
+    });
     const res = await fetch(`${API_BASE}/recommendations/venues/?${params.toString()}`, {
       headers: getAuthHeaders(),
     });
@@ -1619,12 +1649,17 @@ export const ApiService = {
     return data.results || [];
   },
 
-  async getServiceRecommendations(query: string): Promise<(Venue & {
+  async getServiceRecommendations(query: string, filters: Record<string, string | number | undefined> = {}): Promise<(Venue & {
     match_score: number;
     is_cold_start: boolean;
     recommendation_type: string;
   })[]> {
     const params = new URLSearchParams({ query });
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value !== undefined && value !== '' && value !== 'ALL') {
+        params.append(key, String(value));
+      }
+    });
     const res = await fetch(`${API_BASE}/recommendations/services/?${params.toString()}`, {
       headers: getAuthHeaders(),
     });

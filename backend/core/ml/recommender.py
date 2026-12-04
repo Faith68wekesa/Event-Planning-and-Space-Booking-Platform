@@ -1,12 +1,12 @@
 ﻿import time
 import math
 import logging
+from collections.abc import Mapping
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
-from django.db.models import Q
 from core.models import Venue, VendorProfile, Recommendation, Booking, Event, UserInteraction
-from core.location_utils import nyeri_county_location_filter
+from core.catalog import get_public_catalog_queryset
 
 logger = logging.getLogger(__name__)
 
@@ -138,16 +138,10 @@ def invalidate_recommendation_cache():
 
 def _get_eligible_venues():
     """
-    Retrieve genuine, eligible venues adhering to LOCYFY business rules:
-    - approval_status == 'APPROVED'
-    - is_available == True
+    Retrieve approved and available physical venue listings from the public catalog.
     """
-    return Venue.objects.filter(
-        approval_status='APPROVED',
-        is_available=True,
+    return get_public_catalog_queryset().filter(
         listing_type='VENUE',
-    ).filter(
-        nyeri_county_location_filter(),
     ).select_related('owner', 'vendor').order_by('id')
 
 
@@ -183,28 +177,33 @@ def _build_vendor_text(vnd):
     return " ".join([p.strip() for p in parts if p.strip()])
 
 
-def _ensure_venue_pipeline():
+def _ensure_venue_pipeline(venues=None):
     """
     Fit and cache the venue feature extraction pipeline if cache has expired or is uninitialized.
     Reuses cache even if vectorizer is None (due to empty or stop-word-only text).
     Calculates stable normalized feature matrices independent of catalogue size.
     """
     now = time.time()
-    if _cache.venue_pipeline_built and (now - _cache.venue_fitted_at) < CACHE_TTL_SECONDS:
-        return _cache
+    cache = _cache if venues is None else RecommendationPipelineCache()
+    if (
+        venues is None
+        and cache.venue_pipeline_built
+        and (now - cache.venue_fitted_at) < CACHE_TTL_SECONDS
+    ):
+        return cache
 
-    venues = list(_get_eligible_venues())
-    _cache.venue_records = venues
-    _cache.venue_ids = [v.id for v in venues]
+    venues = list(_get_eligible_venues() if venues is None else venues)
+    cache.venue_records = venues
+    cache.venue_ids = [v.id for v in venues]
 
     if not venues:
-        _cache.venue_vectorizer = None
-        _cache.venue_tfidf_matrix = None
-        _cache.venue_cap_matrix = None
-        _cache.venue_price_matrix = None
-        _cache.venue_fitted_at = now
-        _cache.venue_pipeline_built = True
-        return _cache
+        cache.venue_vectorizer = None
+        cache.venue_tfidf_matrix = None
+        cache.venue_cap_matrix = None
+        cache.venue_price_matrix = None
+        cache.venue_fitted_at = now
+        cache.venue_pipeline_built = True
+        return cache
 
     # 1. Text pipeline (Category, Location, Description, Title)
     corpus = [_build_venue_text(v) for v in venues]
@@ -227,13 +226,13 @@ def _ensure_venue_pipeline():
     caps = np.array([[normalize_value_stable(v.capacity or 0.0, CAPACITY_REFERENCE_SCALE)] for v in venues], dtype=np.float64)
     prices = np.array([[normalize_value_stable(v.price_per_day or 0.0, VENUE_PRICE_REFERENCE_SCALE)] for v in venues], dtype=np.float64)
 
-    _cache.venue_vectorizer = vectorizer
-    _cache.venue_tfidf_matrix = tfidf_mat
-    _cache.venue_cap_matrix = caps
-    _cache.venue_price_matrix = prices
-    _cache.venue_fitted_at = now
-    _cache.venue_pipeline_built = True
-    return _cache
+    cache.venue_vectorizer = vectorizer
+    cache.venue_tfidf_matrix = tfidf_mat
+    cache.venue_cap_matrix = caps
+    cache.venue_price_matrix = prices
+    cache.venue_fitted_at = now
+    cache.venue_pipeline_built = True
+    return cache
 
 
 def _ensure_vendor_pipeline():
@@ -420,7 +419,27 @@ def _extract_customer_preferences(customer, preferences_override=None):
     completed_bookings = Booking.objects.filter(
         customer=customer,
         status='COMPLETED'
-    ).select_related('venue', 'vendor').order_by('-created_at')[:5]
+    ).select_related('venue', 'vendor').only(
+        'id',
+        'venue_id',
+        'vendor_id',
+        'event_type',
+        'guest_count',
+        'total_price',
+        'venue__listing_type',
+        'venue__id',
+        'venue__title',
+        'venue__category',
+        'venue__location',
+        'venue__address',
+        'venue__description',
+        'vendor__id',
+        'vendor__business_name',
+        'vendor__vendor_type',
+        'vendor__location',
+        'vendor__address',
+        'vendor__description',
+    ).order_by('-created_at')[:5]
 
     for b in completed_bookings:
         # Strictly verify that exactly one target exists (venue XOR vendor)
@@ -436,16 +455,20 @@ def _extract_customer_preferences(customer, preferences_override=None):
             text_tokens.append(b.event_type)
 
         if has_v:
-            text_tokens.append(_build_venue_text(b.venue))
             if prefs['guest_count'] is None:
                 v_g = _validate_numerical_input(b.guest_count, 'booking.guest_count')
                 if v_g is not None:
                     prefs['guest_count'] = v_g
-            # Infer historical venue budget if unset and price is non-zero
-            if prefs['venue_budget'] is None:
-                v_b = _validate_numerical_input(b.total_price, 'booking.total_price (venue)')
-                if v_b is not None and v_b > 0.0:
-                    prefs['venue_budget'] = v_b
+            if b.venue.listing_type == 'VENUE':
+                text_tokens.append(_build_venue_text(b.venue))
+                # Infer venue budget only from a completed VENUE listing booking.
+                if prefs['venue_budget'] is None:
+                    v_b = _validate_numerical_input(
+                        b.total_price,
+                        'booking.total_price (venue)',
+                    )
+                    if v_b is not None and v_b > 0.0:
+                        prefs['venue_budget'] = v_b
 
         elif has_vnd:
             text_tokens.append(_build_vendor_text(b.vendor))
@@ -458,6 +481,26 @@ def _extract_customer_preferences(customer, preferences_override=None):
     # Priority 4: Recent user interactions
     interactions = UserInteraction.objects.filter(
         user=customer
+    ).select_related('venue', 'vendor').only(
+        'event_type',
+        'search_query',
+        'category',
+        'location_filter',
+        'venue_id',
+        'vendor_id',
+        'venue__listing_type',
+        'venue__id',
+        'venue__title',
+        'venue__category',
+        'venue__location',
+        'venue__address',
+        'venue__description',
+        'vendor__id',
+        'vendor__business_name',
+        'vendor__vendor_type',
+        'vendor__location',
+        'vendor__address',
+        'vendor__description',
     ).order_by('-timestamp')[:50]
 
     for inter in interactions:
@@ -492,7 +535,7 @@ def _extract_customer_preferences(customer, preferences_override=None):
                     interaction_tokens.append(listing_text)
                     prefs['has_personalization_data'] = True
 
-            elif inter.venue:
+            elif inter.venue and inter.venue.listing_type == 'VENUE':
                 listing_text = _build_venue_text(inter.venue)
                 if listing_text:
                     interaction_tokens.append(listing_text)
@@ -557,7 +600,12 @@ def calculate_cold_start_score(rating, review_count, is_verified=True):
     return round(float(score), 4)
 
 
-def get_venue_recommendations(customer=None, preferences=None, top_k=10):
+def get_venue_recommendations(
+    customer=None,
+    preferences=None,
+    top_k=10,
+    candidate_venues=None,
+):
     """
     Compute venue recommendations using content-based filtering.
     
@@ -575,7 +623,7 @@ def get_venue_recommendations(customer=None, preferences=None, top_k=10):
       exceptions (e.g. ValueError, TypeError, AttributeError, RuntimeError) are not swallowed
       and propagate directly to the caller.
     """
-    cache = _ensure_venue_pipeline()
+    cache = _ensure_venue_pipeline(candidate_venues)
     venues = cache.venue_records
 
     if not venues:
@@ -682,12 +730,165 @@ def get_venue_recommendations(customer=None, preferences=None, top_k=10):
     return results[:top_k]
 
 
-def get_service_recommendations(services, query, top_k=10):
-    """Rank public service listings by content similarity to a search query."""
-    services = list(services)
+def _extract_service_preference_query(customer, services, query=None, preferences=None):
+    """Build service text context from explicit filters or a real customer history."""
+    if isinstance(preferences, Mapping):
+        explicit_query = preferences.get('query')
+        if explicit_query:
+            query = explicit_query
     query = str(query or '').strip()
-    if not services or not query:
+    if query:
+        return query
+
+    text_tokens = []
+    if isinstance(preferences, Mapping):
+        for key in ('event_type', 'location', 'category'):
+            value = preferences.get(key)
+            if value is not None and str(value).strip():
+                text_tokens.append(str(value).strip())
+
+    if not customer or (
+        getattr(customer, 'role', None) != 'CUSTOMER'
+        or not getattr(customer, 'is_customer', False)
+        or not getattr(customer, 'is_active', False)
+    ):
+        return ' '.join(text_tokens)
+
+    customer_events = Event.objects.filter(
+        owner=customer,
+    ).exclude(status='Cancelled').only(
+        'name',
+        'event_type',
+        'location',
+        'description',
+    ).order_by('-created_at')[:3]
+    for event in customer_events:
+        text_tokens.extend(
+            value for value in (
+                event.name,
+                event.event_type,
+                event.location,
+                event.description,
+            )
+            if value and str(value).strip()
+        )
+
+    service_bookings = Booking.objects.filter(
+        customer=customer,
+        status='COMPLETED',
+        venue__listing_type='SERVICE',
+        vendor__isnull=True,
+    ).select_related('venue').only(
+        'event_type',
+        'venue_id',
+        'venue__id',
+        'venue__listing_type',
+        'venue__title',
+        'venue__category',
+        'venue__location',
+        'venue__address',
+        'venue__description',
+    ).order_by('-created_at')[:5]
+    for booking in service_bookings:
+        if booking.event_type:
+            text_tokens.append(booking.event_type)
+        if booking.venue_id:
+            listing_text = _build_venue_text(booking.venue)
+            if listing_text:
+                text_tokens.append(listing_text)
+
+    interactions = UserInteraction.objects.filter(user=customer).select_related(
+        'venue',
+    ).only(
+        'event_type',
+        'search_query',
+        'category',
+        'location_filter',
+        'venue_id',
+        'venue__id',
+        'venue__listing_type',
+        'venue__title',
+        'venue__category',
+        'venue__location',
+        'venue__address',
+        'venue__description',
+    ).order_by('-timestamp')[:50]
+    service_listing_events = {
+        'LISTING_VIEW',
+        'LISTING_CLICK',
+        'BOOKING_FORM_OPEN',
+        'BOOKING_SUBMITTED',
+    }
+    for interaction in interactions:
+        if interaction.event_type in ('BOOKING_STATUS_CHANGE', 'RECOMMENDATION_FEEDBACK'):
+            continue
+
+        interaction_tokens = []
+        if interaction.search_query:
+            interaction_tokens.append(interaction.search_query)
+        if interaction.category:
+            interaction_tokens.append(interaction.category)
+        if interaction.location_filter:
+            interaction_tokens.append(interaction.location_filter)
+        if (
+            interaction.event_type in service_listing_events
+            and interaction.venue_id
+            and interaction.venue.listing_type == 'SERVICE'
+        ):
+            listing_text = _build_venue_text(interaction.venue)
+            if listing_text:
+                interaction_tokens.append(listing_text)
+
+        text_tokens.extend(
+            interaction_tokens
+            * INTERACTION_PREFERENCE_WEIGHTS.get(interaction.event_type, 1)
+        )
+
+    return ' '.join(
+        str(token).strip()
+        for token in text_tokens
+        if token and str(token).strip()
+    )
+
+
+def get_service_recommendations(
+    services,
+    query=None,
+    top_k=10,
+    customer=None,
+    preferences=None,
+):
+    """Rank SERVICE Venue records using a search or real customer context."""
+    services = [
+        service for service in services
+        if isinstance(service, Venue) and service.listing_type == 'SERVICE'
+    ]
+    if not services or top_k <= 0:
         return []
+
+    query = _extract_service_preference_query(
+        customer,
+        services,
+        query=query,
+        preferences=preferences,
+    )
+    if not query:
+        results = [
+            {
+                'service': service,
+                'match_score': calculate_cold_start_score(
+                    service.rating,
+                    service.review_count,
+                    service.is_verified,
+                ),
+                'is_cold_start': True,
+            }
+            for service in services
+        ]
+        results.sort(
+            key=lambda item: (-item['match_score'], item['service'].id),
+        )
+        return results[:top_k]
 
     corpus = [_build_venue_text(service) for service in services]
     try:
@@ -709,6 +910,7 @@ def get_service_recommendations(services, query, top_k=10):
         {
             'service': service,
             'match_score': round(float(score), 4),
+            'is_cold_start': False,
         }
         for service, score in zip(services, similarities)
         if score > 0

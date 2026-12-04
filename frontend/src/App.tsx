@@ -246,7 +246,6 @@ export const App: React.FC = () => {
         category: filters.category !== 'ALL' ? filters.category : undefined,
         location_filter: filters.location !== 'ALL' ? filters.location : undefined,
         source: 'catalog_search',
-        user: currentUser?.id,
       });
     } else if (filters.category && filters.category !== 'ALL') {
       ApiService.trackInteraction({
@@ -254,7 +253,6 @@ export const App: React.FC = () => {
         category: filters.category,
         location_filter: filters.location !== 'ALL' ? filters.location : undefined,
         source: 'category_filter',
-        user: currentUser?.id,
       });
     }
   };
@@ -505,7 +503,6 @@ export const App: React.FC = () => {
       venue: venue.id,
       category: venue.category,
       source: source,
-      user: currentUser?.id,
     });
   };
 

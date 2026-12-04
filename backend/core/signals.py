@@ -2,8 +2,26 @@ from django.db import transaction
 from django.db.models.signals import post_delete, post_save, pre_delete, pre_save
 from django.dispatch import receiver
 
-from .models import Booking, Event, EventService, Message, Notification, Review, User, Venue
+from .models import (
+    Booking,
+    Event,
+    EventService,
+    Message,
+    Notification,
+    Review,
+    User,
+    Venue,
+    VendorProfile,
+    VenueOwnerProfile,
+)
 from .realtime import publish_realtime_event
+
+
+def _invalidate_recommendation_cache():
+    from .ml.recommender import invalidate_recommendation_cache
+
+    invalidate_recommendation_cache()
+    transaction.on_commit(invalidate_recommendation_cache, robust=True)
 
 
 def _booking_provider_ids(booking):
@@ -38,6 +56,22 @@ def publish_user_event(sender, instance, created, **kwargs):
         for field in ('role', 'is_active', 'is_staff', 'is_superuser')
     ):
         return
+
+    provider_roles = {'PROVIDER', 'VENDOR', 'VENUE_OWNER'}
+    previous_role = previous.get('role') if previous else None
+    previous_active = previous.get('is_active') if previous else None
+    if (
+        (created and instance.role in provider_roles)
+        or (
+            previous
+            and (previous_role in provider_roles or instance.role in provider_roles)
+            and (
+                previous_role != instance.role
+                or previous_active != instance.is_active
+            )
+        )
+    ):
+        _invalidate_recommendation_cache()
 
     publish_realtime_event(
         'USER_CREATED' if created else 'USER_STATUS_UPDATED',
@@ -133,6 +167,7 @@ def remember_listing_fields(sender, instance, **kwargs):
 
 @receiver(post_save, sender=Venue)
 def publish_listing_event(sender, instance, created, **kwargs):
+    _invalidate_recommendation_cache()
     owner_ids = set()
     if instance.owner and instance.owner.user_id:
         owner_ids.add(instance.owner.user_id)
@@ -180,10 +215,7 @@ def publish_listing_event(sender, instance, created, **kwargs):
 
 @receiver(post_delete, sender=Venue)
 def publish_listing_removal(sender, instance, **kwargs):
-    from .ml.recommender import invalidate_recommendation_cache
-
-    invalidate_recommendation_cache()
-    transaction.on_commit(invalidate_recommendation_cache, robust=True)
+    _invalidate_recommendation_cache()
 
     owner_ids = set()
     if instance.owner and instance.owner.user_id:
@@ -197,6 +229,14 @@ def publish_listing_removal(sender, instance, **kwargs):
         message='A listing has been removed.',
         listing_id=instance.pk,
     )
+
+
+@receiver(post_save, sender=VendorProfile)
+@receiver(post_delete, sender=VendorProfile)
+@receiver(post_save, sender=VenueOwnerProfile)
+@receiver(post_delete, sender=VenueOwnerProfile)
+def invalidate_recommendations_for_provider_profile(sender, **kwargs):
+    _invalidate_recommendation_cache()
 
 
 @receiver(post_save, sender=Review)

@@ -274,6 +274,7 @@ class Booking(models.Model):
         ('SYSTEM', 'System'),
     ]
     customer = models.ForeignKey(User, on_delete=models.CASCADE, related_name='bookings')
+    client_submission_id = models.UUIDField(null=True, blank=True, unique=True)
     venue = models.ForeignKey(Venue, on_delete=models.SET_NULL, null=True, blank=True, related_name='bookings')
     vendor = models.ForeignKey(VendorProfile, on_delete=models.SET_NULL, null=True, blank=True, related_name='bookings')
     event_title = models.CharField(max_length=200, default='Special Event')
@@ -562,11 +563,13 @@ class UserInteraction(models.Model):
     ]
     LISTING_TYPE_CHOICES = [
         ('VENUE', 'Venue / Space'),
+        ('SERVICE', 'Service Listing'),
         ('VENDOR', 'Vendor / Service'),
     ]
     event_type = models.CharField(max_length=30, choices=EVENT_TYPE_CHOICES, db_index=True)
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='interactions')
     session_id = models.CharField(max_length=64, blank=True, null=True, db_index=True)
+    client_event_id = models.UUIDField(null=True, blank=True, unique=True)
     listing_type = models.CharField(max_length=20, choices=LISTING_TYPE_CHOICES, null=True, blank=True)
     venue = models.ForeignKey(Venue, on_delete=models.CASCADE, null=True, blank=True, related_name='interactions')
     vendor = models.ForeignKey(VendorProfile, on_delete=models.CASCADE, null=True, blank=True, related_name='interactions')

@@ -43,6 +43,21 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
   editingListing = null,
 }) => {
   const nyeriCountyLocation = 'Nyeri County, Kenya';
+  const nyeriLocationOptions = [
+    'Nyeri',
+    'Karatina',
+    'Othaya',
+    'Mukurwe-ini',
+    'Chaka',
+    'Kiganjo',
+    'Mweiga',
+    'Endarasha',
+    'Naro Moru',
+    'Ihururu',
+    'Giakanja',
+    'Wamagana',
+    'Gakindu',
+  ];
   const serviceCategoryOptions = ['PHOTOGRAPHY', 'CATERING', 'DECORATION', 'ENTERTAINMENT', 'PLANNING', 'SOUND'];
   const venueCategoryOptions = ['WEDDING', 'CONFERENCE', 'BIRTHDAY', 'OUTDOOR', 'PARTY', 'EXHIBITION'];
   const existingCustomServiceCategory = editingListing?.listing_type === 'SERVICE'
@@ -84,6 +99,30 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
       preview_url: cleanImageUrl(image.image_url),
     })) || []);
     setRemovedPortfolioIds([]);
+    if (editingListing?.listing_type === 'SERVICE') {
+      const location = (editingListing.location || '').trim();
+      const choice = location
+        ? (location.toLowerCase() === nyeriCountyLocation.toLowerCase()
+          || nyeriLocationOptions.includes(location)
+          ? location
+          : 'OTHER')
+        : '';
+      setServiceLocationChoice(choice);
+      setCustomServiceLocation(choice === 'OTHER' ? location.replace(/, Nyeri County, Kenya$/i, '').trim() : '');
+      setServiceAddress(editingListing.address || '');
+    }
+    if (editingListing?.listing_type === 'VENUE') {
+      const location = (editingListing.location || '').trim();
+      const choice = location
+        ? (location.toLowerCase() === nyeriCountyLocation.toLowerCase()
+          || nyeriLocationOptions.includes(location)
+          ? location
+          : 'OTHER')
+        : '';
+      setVenueLocationChoice(choice);
+      setCustomVenueLocation(choice === 'OTHER' ? location.replace(/, Nyeri County, Kenya$/i, '').trim() : '');
+      setVenueAddress(editingListing.address || '');
+    }
   }, [editingListing?.id]);
 
   const handlePortfolioFiles = (files: FileList | null) => {
@@ -254,10 +293,23 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
       ? editingListing.capacity
       : ''
   );
-  const [serviceArea, setServiceArea] = useState(
-    editingListing?.location.trim().toLowerCase() === nyeriCountyLocation.toLowerCase()
-      ? editingListing.location
+  const existingServiceLocation = editingListing?.listing_type === 'SERVICE'
+    ? (editingListing.location || '').trim()
+    : '';
+  const existingServiceLocationChoice = existingServiceLocation
+    ? (existingServiceLocation.toLowerCase() === nyeriCountyLocation.toLowerCase()
+      || nyeriLocationOptions.includes(existingServiceLocation)
+      ? existingServiceLocation
+      : 'OTHER')
+    : '';
+  const [serviceLocationChoice, setServiceLocationChoice] = useState(existingServiceLocationChoice);
+  const [customServiceLocation, setCustomServiceLocation] = useState(
+    existingServiceLocationChoice === 'OTHER'
+      ? existingServiceLocation.replace(/, Nyeri County, Kenya$/i, '').trim()
       : ''
+  );
+  const [serviceAddress, setServiceAddress] = useState(
+    editingListing?.listing_type === 'SERVICE' ? (editingListing.address || '') : ''
   );
   const [serviceAvailability, setServiceAvailability] = useState('');
   const [serviceEquipment, setServiceEquipment] = useState('');
@@ -273,10 +325,23 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
   );
   const [venueDesc, setVenueDesc] = useState(editingListing?.description || '');
   const [venuePrice, setVenuePrice] = useState<number | ''>(editingListing?.price_per_day ?? '');
-  const [venueLocation, setVenueLocation] = useState(
-    editingListing?.location.trim().toLowerCase() === nyeriCountyLocation.toLowerCase()
-      ? editingListing.location
+  const existingVenueLocation = editingListing?.listing_type === 'VENUE'
+    ? (editingListing.location || '').trim()
+    : '';
+  const existingVenueLocationChoice = existingVenueLocation
+    ? (existingVenueLocation.toLowerCase() === nyeriCountyLocation.toLowerCase()
+      || nyeriLocationOptions.includes(existingVenueLocation)
+      ? existingVenueLocation
+      : 'OTHER')
+    : '';
+  const [venueLocationChoice, setVenueLocationChoice] = useState(existingVenueLocationChoice);
+  const [customVenueLocation, setCustomVenueLocation] = useState(
+    existingVenueLocationChoice === 'OTHER'
+      ? existingVenueLocation.replace(/, Nyeri County, Kenya$/i, '').trim()
       : ''
+  );
+  const [venueAddress, setVenueAddress] = useState(
+    editingListing?.listing_type === 'VENUE' ? (editingListing.address || '') : ''
   );
   const [venueCoverUrl, setVenueCoverUrl] = useState(editingListing?.image_url || '');
   const [venueCapacity, setVenueCapacity] = useState<number | ''>(editingListing?.capacity || '');
@@ -324,6 +389,17 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
       toast.error('Please enter a valid starting price.');
       return;
     }
+    if (!serviceLocationChoice) {
+      toast.error('Please select a service location.');
+      return;
+    }
+    if (serviceLocationChoice === 'OTHER' && !customServiceLocation.trim()) {
+      toast.error('Please enter the custom locality.');
+      return;
+    }
+    const serviceLocation = serviceLocationChoice === 'OTHER'
+      ? `${customServiceLocation.trim()}, Nyeri County, Kenya`
+      : serviceLocationChoice;
 
     setIsSubmitting(true);
     try {
@@ -342,7 +418,8 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
         listing_type: 'SERVICE' as const,
         title: serviceName.trim(),
         category,
-        location: serviceArea,
+        location: serviceLocation,
+        address: serviceAddress.trim() || undefined,
         capacity: Number(serviceMaxGuests),
         price_per_day: Number(servicePrice),
         description: fullDescription,
@@ -390,6 +467,17 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
       toast.error('Please specify the maximum guest capacity.');
       return;
     }
+    if (!venueLocationChoice) {
+      toast.error('Please select a venue location.');
+      return;
+    }
+    if (venueLocationChoice === 'OTHER' && !customVenueLocation.trim()) {
+      toast.error('Please enter the custom locality.');
+      return;
+    }
+    const venueLocation = venueLocationChoice === 'OTHER'
+      ? `${customVenueLocation.trim()}, Nyeri County, Kenya`
+      : venueLocationChoice;
 
     setIsSubmitting(true);
     try {
@@ -411,7 +499,7 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
         title: venueName.trim(),
         category,
         location: venueLocation,
-        address: venueLocation,
+        address: venueAddress.trim() || undefined,
         capacity: Number(venueCapacity),
         price_per_day: Number(venuePrice),
         price_per_hour: Math.round(Number(venuePrice) / 8),
@@ -696,14 +784,37 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
                   <select
                     required
                     className="listing-select"
-                    value={serviceArea}
-                    onChange={(e) => setServiceArea(e.target.value)}
+                    value={serviceLocationChoice}
+                    onChange={(e) => setServiceLocationChoice(e.target.value)}
                   >
                     <option value="">Select a service area</option>
                     <option value={nyeriCountyLocation}>{nyeriCountyLocation}</option>
+                    {nyeriLocationOptions.map((location) => (
+                      <option key={location} value={location}>{location}</option>
+                    ))}
+                    <option value="OTHER">Other locality</option>
                   </select>
                   <ChevronDown className="select-chevron" size={16} />
                 </div>
+                {serviceLocationChoice === 'OTHER' && (
+                  <input
+                    type="text"
+                    required
+                    className="listing-input"
+                    placeholder="Enter custom locality"
+                    value={customServiceLocation}
+                    onChange={(e) => setCustomServiceLocation(e.target.value)}
+                    style={{ marginTop: '8px' }}
+                  />
+                )}
+                <input
+                  type="text"
+                  className="listing-input"
+                  placeholder="Detailed street address (optional)"
+                  value={serviceAddress}
+                  onChange={(e) => setServiceAddress(e.target.value)}
+                  style={{ marginTop: '8px' }}
+                />
               </div>
             </div>
 
@@ -882,16 +993,39 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
               </div>
 
               <div className="listing-field-group">
-                <label className="listing-field-label">Location / Address *</label>
+                <label className="listing-field-label">Location / Town *</label>
                 <select
                   required
                   className="listing-input"
-                  value={venueLocation}
-                  onChange={(e) => setVenueLocation(e.target.value)}
+                  value={venueLocationChoice}
+                  onChange={(e) => setVenueLocationChoice(e.target.value)}
                 >
                   <option value="">Select a venue location</option>
                   <option value={nyeriCountyLocation}>{nyeriCountyLocation}</option>
+                  {nyeriLocationOptions.map((location) => (
+                    <option key={location} value={location}>{location}</option>
+                  ))}
+                  <option value="OTHER">Other locality</option>
                 </select>
+                {venueLocationChoice === 'OTHER' && (
+                  <input
+                    type="text"
+                    required
+                    className="listing-input"
+                    placeholder="Enter custom locality"
+                    value={customVenueLocation}
+                    onChange={(e) => setCustomVenueLocation(e.target.value)}
+                    style={{ marginTop: '8px' }}
+                  />
+                )}
+                <input
+                  type="text"
+                  className="listing-input"
+                  placeholder="Detailed street address (optional)"
+                  value={venueAddress}
+                  onChange={(e) => setVenueAddress(e.target.value)}
+                  style={{ marginTop: '8px' }}
+                />
               </div>
             </div>
 

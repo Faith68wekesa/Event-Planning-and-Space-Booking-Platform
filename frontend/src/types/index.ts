@@ -429,7 +429,7 @@ export type InteractionEventType =
 
 export interface UserInteractionEvent {
   event_type: InteractionEventType;
-  user?: number | null;
+  client_event_id?: string;
   session_id?: string;
   listing_type?: 'VENUE' | 'SERVICE' | 'VENDOR';
   venue?: number | null;

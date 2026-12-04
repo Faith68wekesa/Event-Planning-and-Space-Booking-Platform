@@ -61,3 +61,6 @@ backend/ml_models/
 
 # Local database backups
 *.dump
+# External recommendation datasets
+data/external/rel-event/
+data/external/rel-event.zip
