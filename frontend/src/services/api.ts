@@ -17,6 +17,7 @@ type BookingQuery = number | {
 
 type VerificationDocumentFilters = {
   user?: number | string;
+  listing?: number | string;
   vendor?: number | string;
   venue_owner?: number | string;
   status?: string;
@@ -26,6 +27,7 @@ type VerificationDocumentFilters = {
 const getVerificationDocumentsUrl = (filters: VerificationDocumentFilters): string => {
   const q = new URLSearchParams();
   if (filters.user) q.append('user', filters.user.toString());
+  if (filters.listing) q.append('listing', filters.listing.toString());
   if (filters.vendor) q.append('vendor', filters.vendor.toString());
   if (filters.venue_owner) q.append('venue_owner', filters.venue_owner.toString());
   if (filters.status && filters.status !== 'ALL') q.append('status', filters.status);

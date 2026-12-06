@@ -518,6 +518,7 @@ class VerificationDocument(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='verification_documents')
     vendor = models.ForeignKey(VendorProfile, on_delete=models.SET_NULL, null=True, blank=True, related_name='verification_documents')
     venue_owner = models.ForeignKey(VenueOwnerProfile, on_delete=models.SET_NULL, null=True, blank=True, related_name='verification_documents')
+    listing = models.ForeignKey(Venue, on_delete=models.SET_NULL, null=True, blank=True, related_name='verification_documents')
     document_type = models.CharField(max_length=50, choices=DOCUMENT_TYPE_CHOICES)
     title = models.CharField(max_length=200, blank=True, default='')
     file = models.FileField(upload_to=verification_doc_upload_path, storage=private_doc_storage)

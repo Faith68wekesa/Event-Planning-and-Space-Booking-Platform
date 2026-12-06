@@ -39,7 +39,6 @@ import {
 import toast from 'react-hot-toast';
 import { cleanImageUrl } from '../../utils/imageUtils';
 import { CreateListingPage } from './CreateListingPage';
-import { ProviderVerificationDocuments } from './ProviderVerificationDocuments';
 import { ProviderAvailabilityDashboard } from './ProviderAvailabilityDashboard';
 import { ProviderAnalyticsSection } from './ProviderAnalyticsSection';
 import { showListingDeletedToast } from '../shared/ListingDeletedToast';
@@ -2585,9 +2584,6 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
               </button>
             </form>
 
-            <div style={{ marginTop: '24px' }}>
-              <ProviderVerificationDocuments currentUserId={currentUser?.id} />
-            </div>
           </div>
         )}
 

@@ -395,6 +395,8 @@ export interface VerificationDocument {
   id: number;
   user: number;
   user_name?: string;
+  listing?: number | null;
+  listing_title?: string | null;
   vendor?: number | null;
   venue_owner?: number | null;
   business_name?: string;

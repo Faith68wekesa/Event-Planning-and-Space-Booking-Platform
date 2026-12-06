@@ -283,6 +283,14 @@ class AdminApprovalAndLifecycleTestCase(TestCase):
             price_per_day=40000,
             approval_status='PENDING'
         )
+        VerificationDocument.objects.create(
+            user=self.venue_owner_user,
+            venue_owner=self.owner_profile,
+            listing=pending_venue,
+            document_type='BUSINESS_REGISTRATION',
+            status='APPROVED',
+            file='test.pdf',
+        )
         self.client.force_authenticate(user=self.admin_user)
 
         # Admin approves
@@ -311,6 +319,14 @@ class AdminApprovalAndLifecycleTestCase(TestCase):
             price_per_day=15000,
             approval_status='PENDING',
             is_available=True,
+        )
+        VerificationDocument.objects.create(
+            user=self.venue_owner_user,
+            venue_owner=self.owner_profile,
+            listing=service,
+            document_type='BUSINESS_REGISTRATION',
+            status='APPROVED',
+            file='test.pdf',
         )
 
         self.client.force_authenticate(user=self.admin_user)

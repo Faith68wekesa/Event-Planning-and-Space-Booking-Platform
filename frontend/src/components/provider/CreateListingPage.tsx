@@ -13,6 +13,10 @@ import toast from 'react-hot-toast';
 import { ApiService } from '../../services/api';
 import type { Venue } from '../../types';
 import { cleanImageUrl } from '../../utils/imageUtils';
+import {
+  ListingVerificationDocuments,
+  type ListingVerificationDocumentDraft,
+} from './ProviderVerificationDocuments';
 
 interface PortfolioDraft {
   id?: number;
@@ -73,6 +77,10 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [persistedListingId, setPersistedListingId] = useState<number | null>(editingListing?.id ?? null);
+  const [serviceVerificationDocuments, setServiceVerificationDocuments] = useState<ListingVerificationDocumentDraft[]>([]);
+  const [venueVerificationDocuments, setVenueVerificationDocuments] = useState<ListingVerificationDocumentDraft[]>([]);
+  const [hasUploadedServiceVerificationDocument, setHasUploadedServiceVerificationDocument] = useState(false);
+  const [hasUploadedVenueVerificationDocument, setHasUploadedVenueVerificationDocument] = useState(false);
   const [portfolioImages, setPortfolioImages] = useState<PortfolioDraft[]>(() => (
     editingListing?.portfolio?.map(image => ({
       id: image.id,
@@ -91,6 +99,10 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
 
   useEffect(() => {
     setPersistedListingId(editingListing?.id ?? null);
+    setServiceVerificationDocuments([]);
+    setVenueVerificationDocuments([]);
+    setHasUploadedServiceVerificationDocument(false);
+    setHasUploadedVenueVerificationDocument(false);
     setPortfolioImages(editingListing?.portfolio?.map(image => ({
       id: image.id,
       image_url: image.image_url,
@@ -124,6 +136,30 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
       setVenueAddress(editingListing.address || '');
     }
   }, [editingListing?.id]);
+
+  const uploadListingVerificationDocuments = async (
+    listingId: number,
+    documents: ListingVerificationDocumentDraft[],
+    setDocuments: React.Dispatch<React.SetStateAction<ListingVerificationDocumentDraft[]>>,
+    setHasUploadedDocument: React.Dispatch<React.SetStateAction<boolean>>,
+  ) => {
+    for (const document of documents) {
+      const formData = new FormData();
+      formData.append('listing', listingId.toString());
+      formData.append('document_type', document.document_type);
+      formData.append('title', document.title);
+      formData.append('file', document.file);
+      if (document.expiry_date) formData.append('expiry_date', document.expiry_date);
+
+      const result = await ApiService.uploadVerificationDocument(formData, currentUserId);
+      if (!result.success || !result.data) {
+        throw new Error(result.error || `Failed to upload ${document.file.name}.`);
+      }
+
+      setDocuments((current) => current.filter((item) => item !== document));
+      setHasUploadedDocument(true);
+    }
+  };
 
   const handlePortfolioFiles = (files: FileList | null) => {
     if (!files) return;
@@ -397,6 +433,10 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
       toast.error('Please enter the custom locality.');
       return;
     }
+    if (serviceVerificationDocuments.length === 0 && !hasUploadedServiceVerificationDocument) {
+      toast.error('Add at least one verification document for this service listing.');
+      return;
+    }
     const serviceLocation = serviceLocationChoice === 'OTHER'
       ? `${customServiceLocation.trim()}, Nyeri County, Kenya`
       : serviceLocationChoice;
@@ -436,6 +476,12 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
         setPersistedListingId(createdListing.id);
       }
 
+      await uploadListingVerificationDocuments(
+        listingId,
+        serviceVerificationDocuments,
+        setServiceVerificationDocuments,
+        setHasUploadedServiceVerificationDocument,
+      );
       await persistPortfolio(listingId);
       toast.success(editingListing || persistedListingId ? 'Service listing updated.' : 'Service listing created and submitted for review!');
       onSuccess();
@@ -473,6 +519,10 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
     }
     if (venueLocationChoice === 'OTHER' && !customVenueLocation.trim()) {
       toast.error('Please enter the custom locality.');
+      return;
+    }
+    if (venueVerificationDocuments.length === 0 && !hasUploadedVenueVerificationDocument) {
+      toast.error('Add at least one verification document for this venue listing.');
       return;
     }
     const venueLocation = venueLocationChoice === 'OTHER'
@@ -518,6 +568,12 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
         setPersistedListingId(createdListing.id);
       }
 
+      await uploadListingVerificationDocuments(
+        listingId,
+        venueVerificationDocuments,
+        setVenueVerificationDocuments,
+        setHasUploadedVenueVerificationDocument,
+      );
       await persistPortfolio(listingId);
       toast.success(editingListing || persistedListingId ? 'Venue listing updated.' : 'Venue listing created and submitted for review!');
       onSuccess();
@@ -719,6 +775,12 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
             </div>
 
             {portfolioSection}
+
+            <ListingVerificationDocuments
+              documents={serviceVerificationDocuments}
+              onChange={setServiceVerificationDocuments}
+              disabled={isSubmitting}
+            />
 
             {/* What's Included / Package Details */}
             <div className="listing-field-group">
@@ -1064,6 +1126,12 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
             </div>
 
             {portfolioSection}
+
+            <ListingVerificationDocuments
+              documents={venueVerificationDocuments}
+              onChange={setVenueVerificationDocuments}
+              disabled={isSubmitting}
+            />
 
             {/* Maximum Guest Capacity & Available Spaces / Layout Details */}
             <div className="listing-field-row-split">

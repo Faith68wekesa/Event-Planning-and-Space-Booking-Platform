@@ -576,6 +576,7 @@ class VerificationDocumentSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     user_name = serializers.SerializerMethodField()
     business_name = serializers.SerializerMethodField()
+    listing_title = serializers.CharField(source='listing.title', read_only=True)
     is_currently_valid = serializers.BooleanField(read_only=True)
 
     def get_user_name(self, obj):
@@ -593,7 +594,8 @@ class VerificationDocumentSerializer(serializers.ModelSerializer):
     class Meta:
         model = VerificationDocument
         fields = [
-            'id', 'user', 'user_name', 'vendor', 'venue_owner', 'business_name',
+            'id', 'user', 'user_name', 'vendor', 'venue_owner', 'listing',
+            'listing_title', 'business_name',
             'document_type', 'document_type_display', 'title',
             'file', 'file_name', 'file_size', 'file_extension',
             'status', 'status_display', 'is_currently_valid',
@@ -601,7 +603,7 @@ class VerificationDocumentSerializer(serializers.ModelSerializer):
             'expiry_date', 'created_at', 'updated_at'
         ]
         read_only_fields = [
-            'id', 'user', 'vendor', 'venue_owner',
+            'id', 'user', 'vendor', 'venue_owner', 'listing',
             'file_name', 'file_size', 'file_extension',
             'status', 'status_display', 'is_currently_valid',
             'rejection_reason', 'admin_notes',

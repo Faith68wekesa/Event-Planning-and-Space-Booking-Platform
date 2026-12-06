@@ -90,6 +90,7 @@ class VerificationDocumentAndGatingTests(TestCase):
         """A provider can upload a valid verification document (PDF)."""
         self.client.force_authenticate(user=self.owner_user)
         res = self.client.post('/api/documents/', {
+            'listing': self.venue.id,
             'document_type': 'BUSINESS_REGISTRATION',
             'title': 'Official Certificate of Incorporation',
             'file': self.dummy_pdf
@@ -100,8 +101,31 @@ class VerificationDocumentAndGatingTests(TestCase):
         doc = VerificationDocument.objects.get(pk=doc_id)
         self.assertEqual(doc.user, self.owner_user)
         self.assertEqual(doc.venue_owner, self.venue_owner)
+        self.assertEqual(doc.listing, self.venue)
+        self.assertEqual(res.data['listing'], self.venue.id)
+        self.assertEqual(res.data['listing_title'], self.venue.title)
         self.assertEqual(doc.status, 'PENDING')
         self.assertEqual(doc.file_extension, 'pdf')
+
+    def test_provider_must_own_listing_to_upload_its_verification_document(self):
+        self.client.force_authenticate(user=self.vendor_user)
+        response = self.client.post('/api/documents/', {
+            'listing': self.venue.id,
+            'document_type': 'BUSINESS_REGISTRATION',
+            'file': self.dummy_pdf,
+        }, format='multipart')
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_verification_document_upload_requires_listing(self):
+        self.client.force_authenticate(user=self.owner_user)
+        response = self.client.post('/api/documents/', {
+            'document_type': 'BUSINESS_REGISTRATION',
+            'file': self.dummy_pdf,
+        }, format='multipart')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('listing', response.data)
 
     def test_provider_cannot_view_another_provider_documents(self):
         """Provider 2 cannot see documents belonging to Provider 1 (IDOR protection)."""
@@ -174,6 +198,7 @@ class VerificationDocumentAndGatingTests(TestCase):
         self.client.force_authenticate(user=self.owner_user)
         dangerous_file = SimpleUploadedFile("malware.exe", b"MZ fake executable data", content_type="application/x-msdownload")
         res = self.client.post('/api/documents/', {
+            'listing': self.venue.id,
             'document_type': 'BUSINESS_REGISTRATION',
             'title': 'Test',
             'file': dangerous_file
@@ -216,101 +241,103 @@ class VerificationDocumentAndGatingTests(TestCase):
         self.assertNotIn(self.vendor.id, [item['id'] for item in vendor_results])
         self.assertNotIn(self.venue_owner.id, [item['id'] for item in owner_results])
 
-    def test_business_approval_requires_a_valid_approved_document(self):
+    def test_business_account_approval_does_not_depend_on_listing_documents(self):
         self.client.force_authenticate(user=self.admin_user)
         profiles = [
-            (self.vendor, 'vendor', f'/api/vendors/{self.vendor.id}/set_verification/'),
-            (self.venue_owner, 'venue_owner', f'/api/venue-owners/{self.venue_owner.id}/set_verification/'),
+            (self.vendor, f'/api/vendors/{self.vendor.id}/set_verification/'),
+            (self.venue_owner, f'/api/venue-owners/{self.venue_owner.id}/set_verification/'),
         ]
 
-        for profile, profile_field, approval_url in profiles:
+        for profile, approval_url in profiles:
             response = self.client.post(
                 approval_url,
                 {'verification_status': 'APPROVED'},
                 format='json',
             )
-            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-            profile.refresh_from_db()
-            self.assertEqual(profile.verification_status, 'PENDING')
-            self.assertFalse(profile.is_verified)
-
-            if profile_field == 'vendor':
-                profile_url = f'/api/vendors/{profile.id}/'
-                create_url = '/api/vendors/'
-                create_data = {
-                    'business_name': 'Directly Approved Vendor',
-                    'vendor_type': 'Catering',
-                    'description': 'A vendor account.',
-                    'location': 'Nairobi',
-                    'verification_status': 'APPROVED',
-                    'is_verified': True,
-                }
-            else:
-                profile_url = f'/api/venue-owners/{profile.id}/'
-                create_url = '/api/venue-owners/'
-                create_data = {
-                    'business_name': 'Directly Approved Venue Owner',
-                    'verification_status': 'APPROVED',
-                    'is_verified': True,
-                }
-
-            create_response = self.client.post(create_url, create_data, format='json')
-            self.assertEqual(create_response.status_code, status.HTTP_400_BAD_REQUEST)
-
-            patch_response = self.client.patch(
-                profile_url,
-                {'verification_status': 'APPROVED', 'is_verified': True},
-                format='json',
-            )
-            self.assertEqual(patch_response.status_code, status.HTTP_400_BAD_REQUEST)
-
-            toggle_response = self.client.post(
-                f'/api/vendors/{profile.id}/toggle_verify/'
-                if profile_field == 'vendor'
-                else f'/api/venue-owners/{profile.id}/toggle_verify/',
-                format='json',
-            )
-            self.assertEqual(toggle_response.status_code, status.HTTP_400_BAD_REQUEST)
-
-            VerificationDocument.objects.create(
-                user=profile.user,
-                document_type='BUSINESS_REGISTRATION',
-                file=SimpleUploadedFile(
-                    f'{profile_field}_expired.pdf',
-                    b'%PDF expired document',
-                    content_type='application/pdf',
-                ),
-                status='APPROVED',
-                expiry_date=datetime.date.today() - datetime.timedelta(days=1),
-                **{profile_field: profile},
-            )
-            expired_document_response = self.client.post(
-                approval_url,
-                {'verification_status': 'APPROVED'},
-                format='json',
-            )
-            self.assertEqual(expired_document_response.status_code, status.HTTP_400_BAD_REQUEST)
-
-            VerificationDocument.objects.create(
-                user=profile.user,
-                document_type='BUSINESS_REGISTRATION',
-                file=SimpleUploadedFile(
-                    f'{profile_field}_valid.pdf',
-                    b'%PDF valid document',
-                    content_type='application/pdf',
-                ),
-                status='APPROVED',
-                **{profile_field: profile},
-            )
-            valid_document_response = self.client.post(
-                approval_url,
-                {'verification_status': 'APPROVED'},
-                format='json',
-            )
-            self.assertEqual(valid_document_response.status_code, status.HTTP_200_OK)
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
             profile.refresh_from_db()
             self.assertTrue(profile.is_verified)
             self.assertEqual(profile.verification_status, 'APPROVED')
+
+    def test_listing_approval_requires_a_valid_approved_document_for_that_listing(self):
+        self.venue.approval_status = 'PENDING'
+        self.venue.is_verified = False
+        self.venue_owner.is_verified = True
+        self.venue_owner.verification_status = 'APPROVED'
+        self.venue_owner.save(update_fields=['is_verified', 'verification_status'])
+        self.venue.save(update_fields=['approval_status', 'is_verified'])
+        self.client.force_authenticate(user=self.admin_user)
+
+        approve_url = f'/api/venues/{self.venue.id}/approve/'
+        response_without_document = self.client.post(approve_url)
+        self.assertEqual(response_without_document.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('attached to this listing', str(response_without_document.data))
+
+        VerificationDocument.objects.create(
+            user=self.owner_user,
+            venue_owner=self.venue_owner,
+            listing=self.venue,
+            document_type='BUSINESS_REGISTRATION',
+            file=self.dummy_pdf,
+            status='APPROVED',
+            expiry_date=datetime.date.today() - datetime.timedelta(days=1),
+        )
+        response_with_expired_document = self.client.post(approve_url)
+        self.assertEqual(response_with_expired_document.status_code, status.HTTP_400_BAD_REQUEST)
+
+        valid_document = VerificationDocument.objects.create(
+            user=self.owner_user,
+            venue_owner=self.venue_owner,
+            listing=self.venue,
+            document_type='OPERATING_LICENSE',
+            file=SimpleUploadedFile('valid_permit.pdf', b'%PDF valid', content_type='application/pdf'),
+            status='PENDING',
+        )
+        document_approval = self.client.post(
+            f'/api/documents/{valid_document.id}/approve/',
+            {'admin_notes': 'Permit verified.'},
+            format='multipart',
+        )
+        self.assertEqual(document_approval.status_code, status.HTTP_200_OK)
+        self.venue.refresh_from_db()
+        self.assertEqual(self.venue.approval_status, 'PENDING')
+
+        response_with_valid_document = self.client.post(approve_url)
+        self.assertEqual(response_with_valid_document.status_code, status.HTTP_200_OK)
+        self.venue.refresh_from_db()
+        self.assertEqual(self.venue.approval_status, 'APPROVED')
+        self.assertTrue(self.venue.is_verified)
+
+    def test_rejecting_last_valid_listing_document_returns_listing_to_pending(self):
+        self.venue.approval_status = 'APPROVED'
+        self.venue.is_verified = True
+        self.venue_owner.is_verified = True
+        self.venue_owner.verification_status = 'APPROVED'
+        self.venue_owner.save(update_fields=['is_verified', 'verification_status'])
+        self.venue.save(update_fields=['approval_status', 'is_verified'])
+        document = VerificationDocument.objects.create(
+            user=self.owner_user,
+            venue_owner=self.venue_owner,
+            listing=self.venue,
+            document_type='BUSINESS_REGISTRATION',
+            file=self.dummy_pdf,
+            status='APPROVED',
+        )
+        self.client.force_authenticate(user=self.admin_user)
+
+        response = self.client.post(
+            f'/api/documents/{document.id}/reject/',
+            {'reason': 'Please submit a clearer scan.'},
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.venue.refresh_from_db()
+        self.venue_owner.refresh_from_db()
+        self.assertEqual(self.venue.approval_status, 'PENDING')
+        self.assertFalse(self.venue.is_verified)
+        self.assertTrue(self.venue_owner.is_verified)
+        self.assertEqual(self.venue_owner.verification_status, 'APPROVED')
 
     def test_admin_can_reject_document_with_reason(self):
         """Administrator rejects document with feedback reason; provider can view reason."""

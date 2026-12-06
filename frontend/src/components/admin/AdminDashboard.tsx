@@ -569,14 +569,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   // Verification Queue Handlers
-  const getAccountDocuments = (account: UnifiedAccount) => verificationDocuments.filter(document =>
-    account.account_type === 'Vendor'
-      ? document.vendor === account.id
-      : document.venue_owner === account.id
-  );
+  const getListingDocuments = (listing: Venue) =>
+    verificationDocuments.filter(document => document.listing === listing.id);
 
-  const hasApprovedVerificationDocument = (account: UnifiedAccount) =>
-    getAccountDocuments(account).some(document => document.status === 'APPROVED' && document.is_currently_valid);
+  const hasApprovedListingDocument = (listing: Venue) =>
+    getListingDocuments(listing).some(document => document.status === 'APPROVED' && document.is_currently_valid);
 
   const openRejectVerificationDocument = (document: VerificationDocument) => {
     setRejectingDocModal(document);
@@ -605,11 +602,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const handleApproveAccount = async (account: UnifiedAccount) => {
-    if (!hasApprovedVerificationDocument(account)) {
-      toast.error('At least one valid verification document must be approved before approving this business.');
-      return;
-    }
-
     const toastId = toast.loading(`Approving ${account.business_name}...`);
     try {
       if (account.account_type === 'Vendor') {
@@ -1876,17 +1868,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                         toast.error(res.error || 'Failed to approve listing.');
                                       }
                                     }}
-                                    disabled={!providerAccountApproved}
-                                    title={!providerAccountApproved ? 'Approve the linked business account first.' : undefined}
+                                    disabled={!providerAccountApproved || !hasApprovedListingDocument(v)}
+                                    title={!providerAccountApproved
+                                      ? 'Approve the linked business account first.'
+                                      : !hasApprovedListingDocument(v)
+                                        ? 'Approve at least one valid document attached to this listing first.'
+                                        : undefined}
                                     style={{
                                       padding: '6px 10px',
                                       borderRadius: '6px',
                                       border: 'none',
-                                      background: providerAccountApproved ? '#059669' : '#94a3b8',
+                                      background: providerAccountApproved && hasApprovedListingDocument(v) ? '#059669' : '#94a3b8',
                                       color: '#fff',
                                       fontSize: '0.78rem',
                                       fontWeight: 700,
-                                      cursor: providerAccountApproved ? 'pointer' : 'not-allowed',
+                                      cursor: providerAccountApproved && hasApprovedListingDocument(v) ? 'pointer' : 'not-allowed',
                                     }}
                                   >
                                     Approve
@@ -2052,17 +2048,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           {account.verification_status !== 'APPROVED' && (
                             <button
                               onClick={() => handleApproveAccount(account)}
-                              disabled={!hasApprovedVerificationDocument(account)}
-                              title={hasApprovedVerificationDocument(account) ? 'Approve business account' : 'At least one valid document must be approved first'}
                               style={{
                                 padding: '6px 12px',
                                 borderRadius: '8px',
                                 border: 'none',
-                                background: hasApprovedVerificationDocument(account) ? '#059669' : '#94a3b8',
+                                background: '#059669',
                                 color: '#fff',
                                 fontWeight: 700,
                                 fontSize: '0.8rem',
-                                cursor: hasApprovedVerificationDocument(account) ? 'pointer' : 'not-allowed',
+                                cursor: 'pointer',
                               }}
                             >
                               Approve
@@ -2104,7 +2098,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </h3>
                     </div>
                     <p style={{ margin: '4px 0 0 0', color: '#64748b', fontSize: '0.85rem' }}>
-                      Inspect official compliance documents, county permits, and business licenses. Approving verified documents qualifies listings for public visibility.
+                      Review documents attached to each listing. At least one valid document must be approved before an administrator approves that listing.
                     </p>
                   </div>
 
@@ -2199,7 +2193,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             const mBiz = (doc.business_name || '').toLowerCase().includes(q);
                             const mTitle = (doc.title || '').toLowerCase().includes(q);
                             const mType = (doc.document_type_display || '').toLowerCase().includes(q);
-                            if (!mUser && !mBiz && !mTitle && !mType) return false;
+                            const mListing = (doc.listing_title || '').toLowerCase().includes(q);
+                            if (!mUser && !mBiz && !mTitle && !mType && !mListing) return false;
                           }
                           return true;
                         })
@@ -2216,7 +2211,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   {doc.business_name || doc.user_name || `User #${doc.user}`}
                                 </div>
                                 <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                                  {doc.venue_owner ? 'Venue Owner' : doc.vendor ? 'Vendor' : 'Provider'}
+                                  {doc.listing_title ? `Listing: ${doc.listing_title}` : doc.venue_owner ? 'Venue Owner' : doc.vendor ? 'Vendor' : 'Provider'}
                                 </div>
                               </td>
                               <td style={{ padding: '12px 16px' }}>
@@ -3035,67 +3030,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </div>
                   )}
 
-                  <section style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '14px' }}>
-                    <h4 style={{ margin: '0 0 8px', color: '#1e293b', fontSize: '0.95rem' }}>Business verification documents</h4>
-                    <p style={{ margin: '0 0 12px', color: '#64748b', fontSize: '0.8rem' }}>
-                      At least one valid document must be approved before this business can be approved.
-                    </p>
-                    {getAccountDocuments(selectedAccount).length === 0 ? (
-                      <p style={{ margin: 0, color: '#991b1b', fontSize: '0.82rem' }}>No documents have been submitted for this business.</p>
-                    ) : (
-                      <div style={{ display: 'grid', gap: '10px' }}>
-                        {getAccountDocuments(selectedAccount).map(document => (
-                          <article key={document.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', padding: '10px', background: '#f8fafc', borderRadius: '8px' }}>
-                            <div style={{ minWidth: 0 }}>
-                              <strong style={{ display: 'block', color: '#1e293b', fontSize: '0.82rem' }}>
-                                {document.title || document.document_type_display}
-                              </strong>
-                              <span style={{ display: 'block', color: '#64748b', fontSize: '0.75rem', marginTop: '3px' }}>
-                                {document.document_type_display} · {document.is_currently_valid ? document.status_display : document.status === 'APPROVED' ? 'Expired' : document.status_display}
-                              </span>
-                              {document.rejection_reason && (
-                                <span style={{ display: 'block', color: '#b91c1c', fontSize: '0.75rem', marginTop: '4px' }}>
-                                  Feedback: {document.rejection_reason}
-                                </span>
-                              )}
-                            </div>
-                            <div style={{ display: 'flex', flexShrink: 0, gap: '6px' }}>
-                              <a
-                                href={ApiService.getDocumentDownloadUrl(document.id, currentUser?.id)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                style={{ padding: '5px 8px', border: '1px solid #cbd5e1', borderRadius: '6px', color: '#334155', background: '#fff', textDecoration: 'none', fontSize: '0.75rem', fontWeight: 600 }}
-                              >
-                                Preview
-                              </a>
-                              {document.status !== 'APPROVED' && (
-                                <button
-                                  onClick={() => void handleApproveVerificationDocument(document)}
-                                  style={{ padding: '5px 8px', border: 'none', borderRadius: '6px', color: '#fff', background: '#059669', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
-                                >
-                                  Approve
-                                </button>
-                              )}
-                              {document.status !== 'REJECTED' && (
-                                <button
-                                  onClick={() => openRejectVerificationDocument(document)}
-                                  style={{ padding: '5px 8px', border: 'none', borderRadius: '6px', color: '#fff', background: '#ef4444', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
-                                >
-                                  Reject
-                                </button>
-                              )}
-                            </div>
-                          </article>
-                        ))}
-                      </div>
-                    )}
-                    <p style={{ margin: '10px 0 0', color: hasApprovedVerificationDocument(selectedAccount) ? '#047857' : '#b45309', fontSize: '0.8rem', fontWeight: 700 }}>
-                      {hasApprovedVerificationDocument(selectedAccount)
-                        ? 'Document requirement met.'
-                        : 'Business approval is blocked until at least one valid document is approved.'}
-                    </p>
-                  </section>
-
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px', borderRadius: '8px', background: selectedAccount.verification_status === 'APPROVED' ? '#ecfdf5' : selectedAccount.verification_status === 'REJECTED' ? '#fef2f2' : '#fef3c7' }}>
                     <span style={{ fontWeight: 600, fontSize: '0.85rem' }}>Current Status:</span>
                     <span style={{ fontWeight: 800, fontSize: '0.85rem', color: selectedAccount.verification_status === 'APPROVED' ? '#059669' : selectedAccount.verification_status === 'REJECTED' ? '#dc2626' : '#b45309' }}>
@@ -3119,9 +3053,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </button>
                   <button
                     onClick={() => handleApproveAccount(selectedAccount)}
-                    disabled={!hasApprovedVerificationDocument(selectedAccount)}
-                    title={hasApprovedVerificationDocument(selectedAccount) ? 'Approve business account' : 'At least one valid document must be approved first'}
-                    style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: hasApprovedVerificationDocument(selectedAccount) ? '#059669' : '#94a3b8', color: '#fff', fontWeight: 700, cursor: hasApprovedVerificationDocument(selectedAccount) ? 'pointer' : 'not-allowed' }}
+                    style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#059669', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
                   >
                     Approve & Verify
                   </button>
@@ -3596,6 +3528,67 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </>
                   )}
 
+                  <section style={{ padding: '14px', border: '1px solid #e2e8f0', borderRadius: '10px', background: '#fff' }}>
+                    <h4 style={{ margin: '0 0 6px', color: '#1e293b', fontSize: '0.95rem' }}>Listing verification documents</h4>
+                    <p style={{ margin: '0 0 12px', color: '#64748b', fontSize: '0.8rem' }}>
+                      At least one valid document attached to this listing must be approved before the listing can be approved.
+                    </p>
+                    {getListingDocuments(inspectVenueModal).length === 0 ? (
+                      <p style={{ margin: 0, color: '#b45309', fontSize: '0.82rem' }}>No verification documents have been submitted for this listing.</p>
+                    ) : (
+                      <div style={{ display: 'grid', gap: '9px' }}>
+                        {getListingDocuments(inspectVenueModal).map(document => (
+                          <article key={document.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '10px', background: '#f8fafc', borderRadius: '8px' }}>
+                            <div style={{ minWidth: 0 }}>
+                              <strong style={{ display: 'block', color: '#1e293b', fontSize: '0.82rem' }}>
+                                {document.title || document.document_type_display}
+                              </strong>
+                              <span style={{ display: 'block', color: '#64748b', fontSize: '0.75rem', marginTop: '3px' }}>
+                                {document.document_type_display} · {document.is_currently_valid ? document.status_display : document.status === 'APPROVED' ? 'Expired' : document.status_display}
+                              </span>
+                              {document.rejection_reason && (
+                                <span style={{ display: 'block', color: '#b91c1c', fontSize: '0.75rem', marginTop: '4px' }}>
+                                  Feedback: {document.rejection_reason}
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ display: 'flex', flexShrink: 0, gap: '6px' }}>
+                              <a
+                                href={ApiService.getDocumentDownloadUrl(document.id, currentUser?.id)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{ padding: '5px 8px', border: '1px solid #cbd5e1', borderRadius: '6px', color: '#334155', background: '#fff', textDecoration: 'none', fontSize: '0.75rem', fontWeight: 600 }}
+                              >
+                                Preview
+                              </a>
+                              {document.status !== 'APPROVED' && (
+                                <button
+                                  onClick={() => void handleApproveVerificationDocument(document)}
+                                  style={{ padding: '5px 8px', border: 'none', borderRadius: '6px', color: '#fff', background: '#059669', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
+                                >
+                                  Approve
+                                </button>
+                              )}
+                              {document.status !== 'REJECTED' && (
+                                <button
+                                  onClick={() => openRejectVerificationDocument(document)}
+                                  style={{ padding: '5px 8px', border: 'none', borderRadius: '6px', color: '#fff', background: '#ef4444', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
+                                >
+                                  Reject
+                                </button>
+                              )}
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                    <p style={{ margin: '10px 0 0', color: hasApprovedListingDocument(inspectVenueModal) ? '#047857' : '#b45309', fontSize: '0.8rem', fontWeight: 700 }}>
+                      {hasApprovedListingDocument(inspectVenueModal)
+                        ? 'Document requirement met. Listing approval remains a separate action.'
+                        : 'Listing approval is blocked until at least one valid document is approved.'}
+                    </p>
+                  </section>
+
                   {inspectVenueModal.rejection_reason && (
                     <div style={{ background: '#fee2e2', padding: '12px 14px', borderRadius: '8px', border: '1px solid #fecaca' }}>
                       <span style={{ fontSize: '0.75rem', color: '#991b1b', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Previous Rejection Reason</span>
@@ -3627,16 +3620,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           toast.error(res.error || 'Failed to approve listing.');
                         }
                       }}
-                      disabled={inspectVenueModal.provider_account_approved !== true}
-                      title={inspectVenueModal.provider_account_approved !== true ? 'Approve the linked business account first.' : undefined}
+                      disabled={inspectVenueModal.provider_account_approved !== true || !hasApprovedListingDocument(inspectVenueModal)}
+                      title={inspectVenueModal.provider_account_approved !== true
+                        ? 'Approve the linked business account first.'
+                        : !hasApprovedListingDocument(inspectVenueModal)
+                          ? 'Approve at least one valid document attached to this listing first.'
+                          : undefined}
                       style={{
                         padding: '8px 16px',
                         borderRadius: '8px',
                         border: 'none',
-                        background: inspectVenueModal.provider_account_approved === true ? '#059669' : '#94a3b8',
+                        background: inspectVenueModal.provider_account_approved === true && hasApprovedListingDocument(inspectVenueModal) ? '#059669' : '#94a3b8',
                         color: '#fff',
                         fontWeight: 700,
-                        cursor: inspectVenueModal.provider_account_approved === true ? 'pointer' : 'not-allowed',
+                        cursor: inspectVenueModal.provider_account_approved === true && hasApprovedListingDocument(inspectVenueModal) ? 'pointer' : 'not-allowed',
                       }}
                     >
                       Approve Listing

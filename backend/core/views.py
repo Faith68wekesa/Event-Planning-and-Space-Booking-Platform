@@ -93,27 +93,10 @@ def _is_approved_business_profile(profile):
     )
 
 
-def _has_valid_approved_verification_document(profile):
-    if isinstance(profile, VendorProfile):
-        documents = profile.verification_documents
-    elif isinstance(profile, VenueOwnerProfile):
-        documents = profile.verification_documents
-    else:
-        return False
-
-    return documents.filter(status='APPROVED').filter(
+def _has_valid_approved_listing_document(listing):
+    return listing.verification_documents.filter(status='APPROVED').filter(
         Q(expiry_date__isnull=True) | Q(expiry_date__gte=datetime.date.today())
     ).exists()
-
-
-def _require_valid_approved_verification_document(profile):
-    if not _has_valid_approved_verification_document(profile):
-        raise ValidationError({
-            'verification_documents': (
-                'At least one valid verification document must be approved before '
-                'approving this business account.'
-            )
-        })
 
 
 def _reset_preapproved_listings(profile, profile_field):
@@ -507,17 +490,6 @@ class VendorProfileViewSet(viewsets.ModelViewSet):
         return vendor
 
     def perform_create(self, serializer):
-        will_be_approved = (
-            serializer.validated_data.get('verification_status', 'PENDING') == 'APPROVED'
-            or serializer.validated_data.get('is_verified', False)
-        )
-        if will_be_approved:
-            raise ValidationError({
-                'verification_documents': (
-                    'Submit and approve at least one valid verification document before '
-                    'approving this business account.'
-                )
-            })
         vendor = serializer.save(user=self.request.user)
         _notify_admins(
             title='Business account submitted',
@@ -531,7 +503,6 @@ class VendorProfileViewSet(viewsets.ModelViewSet):
             serializer.validated_data.get('verification_status', vendor.verification_status) == 'APPROVED'
         )
         if will_be_approved and not _is_approved_business_profile(vendor):
-            _require_valid_approved_verification_document(vendor)
             if serializer.validated_data.get('is_verified', vendor.is_verified):
                 _reset_preapproved_listings(vendor, 'vendor')
         serializer.save()
@@ -603,7 +574,6 @@ class VendorProfileViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("Access Denied: Only platform administrators can verify vendor credentials.")
         vendor = self.get_object()
         if not vendor.is_verified:
-            _require_valid_approved_verification_document(vendor)
             _reset_preapproved_listings(vendor, 'vendor')
         vendor.is_verified = not vendor.is_verified
         vendor.verification_status = 'APPROVED' if vendor.is_verified else 'PENDING'
@@ -625,7 +595,6 @@ class VendorProfileViewSet(viewsets.ModelViewSet):
         new_status = request.data.get('verification_status')
         if new_status in ['APPROVED', 'REJECTED', 'PENDING']:
             if new_status == 'APPROVED':
-                _require_valid_approved_verification_document(vendor)
                 if not _is_approved_business_profile(vendor):
                     _reset_preapproved_listings(vendor, 'vendor')
             old_status = vendor.verification_status
@@ -664,17 +633,6 @@ class VenueOwnerProfileViewSet(viewsets.ModelViewSet):
         return owner
 
     def perform_create(self, serializer):
-        will_be_approved = (
-            serializer.validated_data.get('verification_status', 'PENDING') == 'APPROVED'
-            or serializer.validated_data.get('is_verified', False)
-        )
-        if will_be_approved:
-            raise ValidationError({
-                'verification_documents': (
-                    'Submit and approve at least one valid verification document before '
-                    'approving this business account.'
-                )
-            })
         owner = serializer.save(user=self.request.user)
         _notify_admins(
             title='Business account submitted',
@@ -688,7 +646,6 @@ class VenueOwnerProfileViewSet(viewsets.ModelViewSet):
             serializer.validated_data.get('verification_status', owner.verification_status) == 'APPROVED'
         )
         if will_be_approved and not _is_approved_business_profile(owner):
-            _require_valid_approved_verification_document(owner)
             if serializer.validated_data.get('is_verified', owner.is_verified):
                 _reset_preapproved_listings(owner, 'owner')
         serializer.save()
@@ -742,7 +699,6 @@ class VenueOwnerProfileViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("Access Denied: Only platform administrators can verify venue owners.")
         owner = self.get_object()
         if not owner.is_verified:
-            _require_valid_approved_verification_document(owner)
             _reset_preapproved_listings(owner, 'owner')
         owner.is_verified = not owner.is_verified
         owner.verification_status = 'APPROVED' if owner.is_verified else 'PENDING'
@@ -764,7 +720,6 @@ class VenueOwnerProfileViewSet(viewsets.ModelViewSet):
         new_status = request.data.get('verification_status')
         if new_status in ['APPROVED', 'REJECTED', 'PENDING']:
             if new_status == 'APPROVED':
-                _require_valid_approved_verification_document(owner)
                 if not _is_approved_business_profile(owner):
                     _reset_preapproved_listings(owner, 'owner')
             old_status = owner.verification_status
@@ -1047,6 +1002,11 @@ class VenueViewSet(viewsets.ModelViewSet):
         if not venue.has_approved_business_account:
             return Response(
                 {'error': 'Approve the linked business account before approving this listing.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not _has_valid_approved_listing_document(venue):
+            return Response(
+                {'error': 'Approve at least one valid document attached to this listing before approving it.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         venue.approval_status = 'APPROVED'
@@ -2952,11 +2912,14 @@ class VerificationDocumentViewSet(viewsets.ModelViewSet):
         user_param = params.get('user') or params.get('user_id')
         vendor_param = params.get('vendor') or params.get('vendor_id')
         venue_owner_param = params.get('venue_owner') or params.get('venue_owner_id')
+        listing_param = params.get('listing') or params.get('listing_id')
 
         if status_param and status_param != 'ALL':
             queryset = queryset.filter(status=status_param)
         if doc_type_param and doc_type_param != 'ALL':
             queryset = queryset.filter(document_type=doc_type_param)
+        if listing_param:
+            queryset = queryset.filter(listing_id=listing_param)
         if is_admin:
             if user_param:
                 queryset = queryset.filter(user_id=user_param)
@@ -2972,18 +2935,32 @@ class VerificationDocumentViewSet(viewsets.ModelViewSet):
         if not req_user:
             raise PermissionDenied("Authentication is required to upload verification documents.")
 
+        listing_id = self.request.data.get('listing')
+        if not listing_id:
+            raise ValidationError({'listing': 'Attach each verification document to a listing.'})
+        try:
+            listing = Venue.objects.select_related('vendor', 'owner').get(pk=listing_id)
+        except (TypeError, ValueError, Venue.DoesNotExist):
+            raise ValidationError({'listing': 'Select a valid listing for this document.'})
+
+        owns_listing = (
+            listing.vendor and listing.vendor.user_id == req_user.id
+        ) or (
+            listing.owner and listing.owner.user_id == req_user.id
+        )
+        if not owns_listing and not is_admin_user(self.request):
+            raise PermissionDenied("You can only upload documents for your own listings.")
+
         file_obj = self.request.FILES.get('file')
         file_name = file_obj.name if file_obj else ''
         file_size = file_obj.size if file_obj else 0
         file_ext = file_name.split('.')[-1].lower() if '.' in file_name else ''
 
-        vendor = getattr(req_user, 'vendor_profile', None)
-        venue_owner = getattr(req_user, 'venue_owner_profile', None)
-
         document = serializer.save(
             user=req_user,
-            vendor=vendor,
-            venue_owner=venue_owner,
+            vendor=listing.vendor,
+            venue_owner=listing.owner,
+            listing=listing,
             file_name=file_name,
             file_size=file_size,
             file_extension=file_ext,
@@ -2994,12 +2971,13 @@ class VerificationDocumentViewSet(viewsets.ModelViewSet):
             reviewed_at=None
         )
         _notify_admins(
-            title='Verification document submitted',
+            title='Listing verification document submitted',
             message=(
                 f'{req_user.get_full_name() or req_user.username} uploaded a '
-                f'{document.get_document_type_display().lower()} document for review.'
+                f'{document.get_document_type_display().lower()} document for '
+                f'{listing.title}.'
             ),
-            target_tab='verifications',
+            target_tab='venues',
         )
 
     def destroy(self, request, *args, **kwargs):
@@ -3057,8 +3035,12 @@ class VerificationDocumentViewSet(viewsets.ModelViewSet):
         Notification.objects.create(
             user=user,
             title='Verification document approved',
-            message='Your verification document was approved by an administrator.',
-            target_tab='profile',
+            message=(
+                f'Your verification document for "{doc.listing.title}" was approved by an administrator.'
+                if doc.listing else
+                'Your verification document was approved by an administrator.'
+            ),
+            target_tab='listings' if doc.listing else 'profile',
             notification_type='SYSTEM',
         )
         return Response(VerificationDocumentSerializer(doc).data)
@@ -3079,43 +3061,25 @@ class VerificationDocumentViewSet(viewsets.ModelViewSet):
 
         user = doc.user
         today = datetime.date.today()
-        has_other_valid_doc = VerificationDocument.objects.filter(
-            user=user,
-            status='APPROVED'
-        ).filter(Q(expiry_date__isnull=True) | Q(expiry_date__gte=today)).exclude(id=doc.id).exists()
-
-        if not has_other_valid_doc:
-            if doc.venue_owner:
-                owner = doc.venue_owner
-                owner.is_verified = False
-                owner.verification_status = 'PENDING'
-                owner.save(update_fields=['is_verified', 'verification_status'])
-                Venue.objects.filter(owner=owner).update(is_verified=False)
-            elif hasattr(user, 'venue_owner_profile'):
-                owner = user.venue_owner_profile
-                owner.is_verified = False
-                owner.verification_status = 'PENDING'
-                owner.save(update_fields=['is_verified', 'verification_status'])
-                Venue.objects.filter(owner=owner).update(is_verified=False)
-
-            if doc.vendor:
-                vendor = doc.vendor
-                vendor.is_verified = False
-                vendor.verification_status = 'PENDING'
-                vendor.save(update_fields=['is_verified', 'verification_status'])
-                Venue.objects.filter(vendor=vendor).update(is_verified=False)
-            elif hasattr(user, 'vendor_profile'):
-                vendor = user.vendor_profile
-                vendor.is_verified = False
-                vendor.verification_status = 'PENDING'
-                vendor.save(update_fields=['is_verified', 'verification_status'])
-                Venue.objects.filter(vendor=vendor).update(is_verified=False)
+        if doc.listing:
+            has_other_valid_doc = doc.listing.verification_documents.filter(
+                status='APPROVED'
+            ).filter(
+                Q(expiry_date__isnull=True) | Q(expiry_date__gte=today)
+            ).exclude(id=doc.id).exists()
+            if not has_other_valid_doc:
+                doc.listing.approval_status = 'PENDING'
+                doc.listing.is_verified = False
+                doc.listing.save(update_fields=['approval_status', 'is_verified'])
+            notification_tab = 'listings'
+        else:
+            notification_tab = 'profile'
 
         Notification.objects.create(
             user=user,
             title='Verification document requires changes',
             message=f'Your verification document was rejected: {reason}',
-            target_tab='profile',
+            target_tab=notification_tab,
             notification_type='SYSTEM',
         )
         return Response(VerificationDocumentSerializer(doc).data)

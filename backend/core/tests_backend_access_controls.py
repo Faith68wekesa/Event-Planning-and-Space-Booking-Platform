@@ -128,6 +128,9 @@ class BackendAccessControlTests(TestCase):
         self.assertEqual(VenueSerializer(saved_service).data['category_display'], 'Live Streaming')
 
     def test_vendor_can_create_and_view_custom_service_category(self):
+        self.vendor_profile.is_verified = True
+        self.vendor_profile.verification_status = 'APPROVED'
+        self.vendor_profile.save(update_fields=['is_verified', 'verification_status'])
         self.client.force_authenticate(user=self.vendor_user)
         response = self.client.post('/api/venues/', {
             'listing_type': 'SERVICE',
@@ -513,6 +516,17 @@ class BackendAccessControlTests(TestCase):
         self.assertEqual(previously_approved.approval_status, 'PENDING')
         self.assertFalse(previously_approved.is_verified)
 
+        approve = self.client.post(f'/api/venues/{pending.pk}/approve/')
+        self.assertEqual(approve.status_code, 400)
+        self.assertIn('attached to this listing', str(approve.data))
+        VerificationDocument.objects.create(
+            user=self.owner_user,
+            venue_owner=self.owner_profile,
+            listing=pending,
+            document_type='BUSINESS_REGISTRATION',
+            status='APPROVED',
+            file='listing-registration.pdf',
+        )
         approve = self.client.post(f'/api/venues/{pending.pk}/approve/')
         self.assertEqual(approve.status_code, 200)
         pending.refresh_from_db()
