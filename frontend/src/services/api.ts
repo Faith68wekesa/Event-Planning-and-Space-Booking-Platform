@@ -15,6 +15,24 @@ type BookingQuery = number | {
   status?: string;
 };
 
+type VerificationDocumentFilters = {
+  user?: number | string;
+  vendor?: number | string;
+  venue_owner?: number | string;
+  status?: string;
+  document_type?: string;
+};
+
+const getVerificationDocumentsUrl = (filters: VerificationDocumentFilters): string => {
+  const q = new URLSearchParams();
+  if (filters.user) q.append('user', filters.user.toString());
+  if (filters.vendor) q.append('vendor', filters.vendor.toString());
+  if (filters.venue_owner) q.append('venue_owner', filters.venue_owner.toString());
+  if (filters.status && filters.status !== 'ALL') q.append('status', filters.status);
+  if (filters.document_type && filters.document_type !== 'ALL') q.append('document_type', filters.document_type);
+  return `${API_BASE}/documents/?${q.toString()}`;
+};
+
 const getBookingsUrl = (params?: BookingQuery): string => {
   if (typeof params === 'number') {
     return `${API_BASE}/bookings/?customer=${params}`;
@@ -1376,16 +1394,9 @@ export const ApiService = {
   },
 
   // Document & License Verification API
-  async getVerificationDocuments(filters: { user?: number | string; vendor?: number | string; venue_owner?: number | string; status?: string; document_type?: string } = {}): Promise<VerificationDocument[]> {
+  async getVerificationDocuments(filters: VerificationDocumentFilters = {}): Promise<VerificationDocument[]> {
     try {
-      const q = new URLSearchParams();
-      if (filters.user) q.append('user', filters.user.toString());
-      if (filters.vendor) q.append('vendor', filters.vendor.toString());
-      if (filters.venue_owner) q.append('venue_owner', filters.venue_owner.toString());
-      if (filters.status && filters.status !== 'ALL') q.append('status', filters.status);
-      if (filters.document_type && filters.document_type !== 'ALL') q.append('document_type', filters.document_type);
-
-      const res = await fetch(`${API_BASE}/documents/?${q.toString()}`, {
+      const res = await fetch(getVerificationDocumentsUrl(filters), {
         headers: getAuthHeaders(),
       });
       if (res.ok) {
@@ -1398,9 +1409,26 @@ export const ApiService = {
     return [];
   },
 
+  async getVerificationDocumentsStrict(filters: VerificationDocumentFilters = {}): Promise<VerificationDocument[]> {
+    const response = await fetch(getVerificationDocumentsUrl(filters), {
+      headers: getAuthHeaders(),
+    });
+    const data: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(formatApiError(data, `Could not load verification documents (${response.status}).`));
+    }
+    if (Array.isArray(data)) {
+      return data as VerificationDocument[];
+    }
+    if (data && typeof data === 'object' && 'results' in data && Array.isArray(data.results)) {
+      return data.results as VerificationDocument[];
+    }
+    throw new Error('Unexpected verification documents response.');
+  },
+
   async uploadVerificationDocument(formData: FormData, userId?: number | string): Promise<{ success: boolean; data?: VerificationDocument; error?: string }> {
     try {
-      const headers: Record<string, string> = {};
+      const headers = getAuthHeaders();
       const uid = userId || currentUserId;
       if (uid) {
         headers['X-User-Id'] = uid.toString();
