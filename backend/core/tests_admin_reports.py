@@ -2,13 +2,12 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from core.models import (
     Booking,
-    FraudAlert,
     Payment,
     Review,
     User,
@@ -28,7 +27,6 @@ REPORT_CATEGORIES = [
     'financial',
     'providers',
     'reviews',
-    'fraud',
 ]
 
 
@@ -129,6 +127,28 @@ class AdminReportsTests(TestCase):
         )
         self.assertEqual(response.status_code, 403)
 
+    def test_customers_and_providers_cannot_access_reports_or_exports(self):
+        query = {
+            'category': 'users',
+            'period': 'daily',
+            'date': '2026-03-15',
+        }
+        endpoints = (
+            REPORTS_URL,
+            f'{EXPORT_URL}csv/',
+            f'{EXPORT_URL}pdf/',
+        )
+        for user in (self.customer, self.vendor_user, self.owner_user):
+            self.client.force_authenticate(user=user)
+            for endpoint in endpoints:
+                with self.subTest(user=user.username, endpoint=endpoint):
+                    response = self.client.get(
+                        endpoint,
+                        query,
+                        HTTP_X_USER_ID=str(self.admin.id),
+                    )
+                    self.assertEqual(response.status_code, 403)
+
     def test_every_report_category_returns_structured_data_for_admin(self):
         self.client.force_authenticate(user=self.admin)
         for category in REPORT_CATEGORIES:
@@ -225,6 +245,13 @@ class AdminReportsTests(TestCase):
 
     def test_invalid_period_and_date_range_return_validation_errors(self):
         self.client.force_authenticate(user=self.admin)
+        unsupported_category = self.client.get(REPORTS_URL, {
+            'category': 'fraud',
+            'period': 'daily',
+            'date': '2026-03-15',
+        })
+        self.assertEqual(unsupported_category.status_code, 400)
+
         invalid_period = self.client.get(REPORTS_URL, {
             'category': 'users',
             'period': 'last_30_days',
@@ -251,7 +278,8 @@ class AdminReportsTests(TestCase):
         self.assertEqual(response.data['results'], [])
         self.assertEqual(self.summary_value(response, 'total_reviews'), 0)
 
-    def test_financial_report_uses_only_real_successful_collections_and_recorded_commission(self):
+    @override_settings(PLATFORM_COMMISSION_RATE='0.10')
+    def test_financial_report_includes_legacy_real_commission_and_excludes_simulated(self):
         booking = self.create_booking()
         collected_at = timezone.make_aware(datetime(2026, 3, 15, 9), NAIROBI)
         Payment.objects.create(
@@ -274,16 +302,15 @@ class AdminReportsTests(TestCase):
             paid_at=collected_at,
             is_simulated=True,
         )
-        unverified_payment = Payment.objects.create(
+        legacy_payment = Payment.objects.create(
             booking=booking,
-            checkout_request_id='reports-unverified-success',
+            checkout_request_id='reports-legacy-success',
             customer_phone='254700000003',
             amount=Decimal('40000.00'),
-            commission_amount=Decimal('4000.00'),
             status='SUCCESS',
             paid_at=None,
         )
-        self.set_timestamp(Payment, unverified_payment, 'created_at', date(2026, 3, 15))
+        self.set_timestamp(Payment, legacy_payment, 'created_at', date(2026, 3, 15))
 
         self.client.force_authenticate(user=self.admin)
         response = self.client.get(REPORTS_URL, {
@@ -293,15 +320,21 @@ class AdminReportsTests(TestCase):
         })
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.summary_value(response, 'total_transactions'), 2)
-        self.assertEqual(self.summary_value(response, 'successful_payments'), 1)
-        self.assertEqual(self.summary_value(response, 'successful_amount'), '25000.00')
-        self.assertEqual(self.summary_value(response, 'commission_revenue'), '2500.00')
+        self.assertEqual(self.summary_value(response, 'successful_payments'), 2)
+        self.assertEqual(self.summary_value(response, 'successful_amount'), '65000.00')
+        self.assertEqual(self.summary_value(response, 'commission_revenue'), '6500.00')
+        legacy_row = next(
+            row for row in response.data['results']
+            if row['transaction_reference'] == 'reports-legacy-success'
+        )
+        self.assertEqual(legacy_row['commission'], '4000.00')
+        self.assertEqual(legacy_row['commission_basis'], 'Estimated from platform rate')
         self.assertEqual(
             self.summary_value(response, 'refund_tracking'),
             'Not supported by the payment model',
         )
 
-    def test_provider_listing_booking_review_and_fraud_summaries_use_real_records(self):
+    def test_provider_listing_booking_and_review_summaries_use_real_records(self):
         booking = self.create_booking(status='COMPLETED')
         self.set_timestamp(Booking, booking, 'created_at', date(2026, 3, 15))
 
@@ -352,23 +385,6 @@ class AdminReportsTests(TestCase):
         })
         self.assertEqual(review_report.status_code, 200)
         self.assertEqual(self.summary_value(review_report, 'rating_5'), 1)
-
-        alert = FraudAlert.objects.create(
-            booking=booking,
-            risk_score=75,
-            is_anomaly=True,
-            detection_method='HYBRID',
-            reason='Test report alert.',
-        )
-        self.set_timestamp(FraudAlert, alert, 'created_at', date(2026, 3, 15))
-        fraud_report = self.client.get(REPORTS_URL, {
-            'category': 'fraud',
-            'period': 'daily',
-            'date': '2026-03-15',
-        })
-        self.assertEqual(fraud_report.status_code, 200)
-        self.assertEqual(self.summary_value(fraud_report, 'high_risk'), 1)
-        self.assertEqual(self.summary_value(fraud_report, 'hybrid'), 1)
 
         booking_report = self.client.get(REPORTS_URL, {
             'category': 'bookings',

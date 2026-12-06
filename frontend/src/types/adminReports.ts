@@ -4,8 +4,7 @@ export type AdminReportCategory =
   | 'listings'
   | 'financial'
   | 'providers'
-  | 'reviews'
-  | 'fraud';
+  | 'reviews';
 
 export type AdminReportPeriod = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom';
 

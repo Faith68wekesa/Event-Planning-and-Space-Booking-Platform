@@ -41,18 +41,6 @@
   letter-spacing: 0.1em;
 }
 
-.admin-reports-header-mark {
-  display: grid;
-  width: 58px;
-  height: 58px;
-  flex: 0 0 auto;
-  place-items: center;
-  border: 1px solid #ccece6;
-  border-radius: 17px;
-  background: #eaf8f5;
-  color: #0f8f7a;
-}
-
 .admin-report-categories {
   display: flex;
   gap: 5px;
@@ -493,12 +481,6 @@
 
   .admin-reports-header {
     align-items: flex-start;
-  }
-
-  .admin-reports-header-mark {
-    width: 45px;
-    height: 45px;
-    border-radius: 13px;
   }
 
   .admin-report-results-heading {

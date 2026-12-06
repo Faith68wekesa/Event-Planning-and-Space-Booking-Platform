@@ -22,7 +22,6 @@ from rest_framework.views import APIView
 
 from .models import (
     Booking,
-    FraudAlert,
     Payment,
     Review,
     User,
@@ -31,12 +30,11 @@ from .models import (
     VenueOwnerProfile,
 )
 from .permissions import IsPlatformAdmin
+from .services import payouts as payout_service
 
 
 REPORT_TIME_ZONE = ZoneInfo('Africa/Nairobi')
 PROVIDER_ROLES = ('PROVIDER', 'VENDOR', 'VENUE_OWNER')
-RISK_HIGH_MINIMUM = 70
-RISK_MEDIUM_MINIMUM = 40
 
 
 @dataclass
@@ -211,14 +209,6 @@ def _provider_q(value: str, prefix: str = '') -> Q:
         | Q(**{f'{relation}venue__owner__user_id': profile_id})
         | Q(**{f'{relation}vendor__user_id': profile_id})
     )
-
-
-def _risk_level(score: float) -> str:
-    if score >= RISK_HIGH_MINIMUM:
-        return 'High'
-    if score >= RISK_MEDIUM_MINIMUM:
-        return 'Medium'
-    return 'Low'
 
 
 def _build_users(window, params) -> ReportDefinition:
@@ -474,7 +464,7 @@ def _build_financial(window, params) -> ReportDefinition:
     if provider:
         qs = qs.filter(_provider_q(provider, prefix='booking'))
 
-    actual_successes = qs.filter(status='SUCCESS', paid_at__isnull=False)
+    actual_successes = qs.filter(status='SUCCESS')
     counts = qs.aggregate(
         total=Count('id'),
         pending=Count('id', filter=Q(status='PENDING')),
@@ -486,10 +476,25 @@ def _build_financial(window, params) -> ReportDefinition:
         amount=Sum('amount'),
         commission=Sum('commission_amount'),
     )
+    estimated_legacy_commission = sum(
+        (
+            payout_service.calculate_payment_split(amount)[0]
+            for amount in actual_successes.filter(
+                commission_amount__isnull=True,
+            ).values_list('amount', flat=True).iterator(chunk_size=1000)
+        ),
+        Decimal('0.00'),
+    )
+    commission_total = (successful['commission'] or Decimal('0.00')) + estimated_legacy_commission
 
     def serialize(payment):
         booking = payment.booking
-        is_collected = payment.status == 'SUCCESS' and payment.paid_at is not None
+        is_collected = payment.status == 'SUCCESS'
+        commission_amount = payment.commission_amount
+        commission_basis = 'Recorded'
+        if commission_amount is None and is_collected:
+            commission_amount = payout_service.calculate_payment_split(payment.amount)[0]
+            commission_basis = 'Estimated from platform rate'
         return {
             'transaction_reference': payment.mpesa_receipt_number or payment.checkout_request_id,
             'booking_reference': f'#{booking.id}',
@@ -500,7 +505,8 @@ def _build_financial(window, params) -> ReportDefinition:
             'method': 'M-PESA',
             'status': payment.get_status_display(),
             'collection_verified': 'Yes' if is_collected else 'No',
-            'commission': _money_string(payment.commission_amount) if payment.commission_amount is not None else '',
+            'commission': _money_string(commission_amount) if commission_amount is not None else '',
+            'commission_basis': commission_basis if commission_amount is not None else '',
         }
 
     return ReportDefinition(
@@ -515,7 +521,8 @@ def _build_financial(window, params) -> ReportDefinition:
             {'key': 'method', 'label': 'Payment Method'},
             {'key': 'status', 'label': 'Transaction Status'},
             {'key': 'collection_verified', 'label': 'Collected'},
-            {'key': 'commission', 'label': 'Recorded Commission (KES)', 'format': 'currency'},
+            {'key': 'commission', 'label': 'Platform Commission (KES)', 'format': 'currency'},
+            {'key': 'commission_basis', 'label': 'Commission Basis'},
         ],
         summary=[
             _metric('total_transactions', 'Total recorded transactions', counts['total']),
@@ -531,8 +538,8 @@ def _build_financial(window, params) -> ReportDefinition:
             ),
             _metric(
                 'commission_revenue',
-                'Recorded platform commission',
-                _money_string(successful['commission']),
+                'Platform commission revenue',
+                _money_string(commission_total),
                 'currency',
             ),
             _metric('refund_tracking', 'Refund tracking', 'Not supported by the payment model', 'text'),
@@ -766,91 +773,6 @@ def _build_reviews(window, params) -> ReportDefinition:
     )
 
 
-def _build_fraud(window, params) -> ReportDefinition:
-    risk_level = _choice(params, 'risk_level', ['HIGH', 'MEDIUM', 'LOW'])
-    alert_status = _choice(
-        params,
-        'status',
-        [value for value, _ in FraudAlert.STATUS_CHOICES],
-    )
-    method = _choice(
-        params,
-        'detection_method',
-        [value for value, _ in FraudAlert.DETECTION_METHOD_CHOICES],
-    )
-    qs = FraudAlert.objects.filter(
-        created_at__gte=window['start_datetime'],
-        created_at__lt=window['end_datetime'],
-    ).select_related(
-        'booking', 'booking__customer', 'booking__venue',
-        'booking__venue__vendor', 'booking__venue__owner', 'booking__vendor',
-    )
-    if risk_level == 'HIGH':
-        qs = qs.filter(risk_score__gte=RISK_HIGH_MINIMUM)
-    elif risk_level == 'MEDIUM':
-        qs = qs.filter(risk_score__gte=RISK_MEDIUM_MINIMUM, risk_score__lt=RISK_HIGH_MINIMUM)
-    elif risk_level == 'LOW':
-        qs = qs.filter(risk_score__lt=RISK_MEDIUM_MINIMUM)
-    if alert_status:
-        qs = qs.filter(status=alert_status)
-    if method:
-        qs = qs.filter(detection_method=method)
-
-    metrics = qs.aggregate(
-        total=Count('id'),
-        high=Count('id', filter=Q(risk_score__gte=RISK_HIGH_MINIMUM)),
-        medium=Count(
-            'id',
-            filter=Q(risk_score__gte=RISK_MEDIUM_MINIMUM, risk_score__lt=RISK_HIGH_MINIMUM),
-        ),
-        low=Count('id', filter=Q(risk_score__lt=RISK_MEDIUM_MINIMUM)),
-        rule_based=Count('id', filter=Q(detection_method='RULE_BASED')),
-        isolation_forest=Count('id', filter=Q(detection_method='ISOLATION_FOREST')),
-        hybrid=Count('id', filter=Q(detection_method='HYBRID')),
-        resolved=Count('id', filter=Q(status='RESOLVED')),
-        unresolved=Count('id', filter=Q(status__in=['PENDING_REVIEW', 'INVESTIGATING'])),
-        dismissed=Count('id', filter=Q(status='DISMISSED')),
-    )
-
-    def serialize(alert):
-        return {
-            'id': alert.id,
-            'booking_reference': f'#{alert.booking_id}',
-            'risk_score': round(alert.risk_score, 2),
-            'risk_level': _risk_level(alert.risk_score),
-            'detection_method': alert.get_detection_method_display(),
-            'alert_date': _local_datetime(alert.created_at),
-            'status': alert.get_status_display(),
-        }
-
-    return ReportDefinition(
-        title='Fraud and Security Report',
-        columns=[
-            {'key': 'id', 'label': 'Alert ID'},
-            {'key': 'booking_reference', 'label': 'Booking Reference'},
-            {'key': 'risk_score', 'label': 'Risk Score'},
-            {'key': 'risk_level', 'label': 'Risk Level'},
-            {'key': 'detection_method', 'label': 'Detection Method'},
-            {'key': 'alert_date', 'label': 'Alert Date', 'format': 'datetime'},
-            {'key': 'status', 'label': 'Investigation Status'},
-        ],
-        summary=[
-            _metric('total_alerts', 'Total fraud alerts', metrics['total']),
-            _metric('high_risk', 'High-risk alerts', metrics['high']),
-            _metric('medium_risk', 'Medium-risk alerts', metrics['medium']),
-            _metric('low_risk', 'Low-risk alerts', metrics['low']),
-            _metric('rule_based', 'Rule-based detections', metrics['rule_based']),
-            _metric('isolation_forest', 'Machine-learning detections', metrics['isolation_forest']),
-            _metric('hybrid', 'Hybrid detections', metrics['hybrid']),
-            _metric('resolved', 'Resolved alerts', metrics['resolved']),
-            _metric('unresolved', 'Unresolved alerts', metrics['unresolved']),
-            _metric('dismissed', 'Dismissed alerts', metrics['dismissed']),
-        ],
-        records=qs.order_by('-created_at', '-id'),
-        serialize=serialize,
-    )
-
-
 REPORT_BUILDERS = {
     'users': _build_users,
     'bookings': _build_bookings,
@@ -858,7 +780,6 @@ REPORT_BUILDERS = {
     'financial': _build_financial,
     'providers': _build_providers,
     'reviews': _build_reviews,
-    'fraud': _build_fraud,
 }
 
 

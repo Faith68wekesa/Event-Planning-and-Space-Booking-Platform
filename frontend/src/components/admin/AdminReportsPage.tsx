@@ -5,7 +5,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
-  FileText,
   RefreshCw,
   Search,
 } from 'lucide-react';
@@ -25,7 +24,6 @@ const REPORT_CATEGORIES: { key: AdminReportCategory; label: string }[] = [
   { key: 'financial', label: 'Financial' },
   { key: 'providers', label: 'Providers' },
   { key: 'reviews', label: 'Reviews & Ratings' },
-  { key: 'fraud', label: 'Fraud & Security' },
 ];
 
 const REPORT_PERIODS: { key: AdminReportPeriod; label: string }[] = [
@@ -43,7 +41,6 @@ const FILTER_KEYS: Record<AdminReportCategory, string[]> = {
   financial: ['status', 'customer', 'provider'],
   providers: ['provider_type', 'verification_status', 'search'],
   reviews: ['rating', 'customer', 'provider'],
-  fraud: ['risk_level', 'status', 'detection_method'],
 };
 
 const REPORT_FILTERS: Record<AdminReportCategory, {
@@ -123,24 +120,6 @@ const REPORT_FILTERS: Record<AdminReportCategory, {
     })) },
     { key: 'customer', label: 'Customer', type: 'text', placeholder: 'Customer name or email' },
     { key: 'provider', label: 'Provider', type: 'text', placeholder: 'Provider name or ID' },
-  ],
-  fraud: [
-    { key: 'risk_level', label: 'Risk level', options: [
-      { value: 'HIGH', label: 'High' },
-      { value: 'MEDIUM', label: 'Medium' },
-      { value: 'LOW', label: 'Low' },
-    ] },
-    { key: 'status', label: 'Investigation status', options: [
-      { value: 'PENDING_REVIEW', label: 'Pending review' },
-      { value: 'INVESTIGATING', label: 'Investigating' },
-      { value: 'RESOLVED', label: 'Resolved' },
-      { value: 'DISMISSED', label: 'Dismissed' },
-    ] },
-    { key: 'detection_method', label: 'Detection method', options: [
-      { value: 'RULE_BASED', label: 'Rule-based' },
-      { value: 'ISOLATION_FOREST', label: 'Machine learning' },
-      { value: 'HYBRID', label: 'Hybrid' },
-    ] },
   ],
 };
 
@@ -298,11 +277,10 @@ export const AdminReportsPage: React.FC = () => {
     <section className="admin-reports-page" aria-labelledby="admin-reports-title">
       <header className="admin-reports-header">
         <div>
-          <span className="admin-reports-eyebrow"><FileText size={15} /> ADMIN REPORTS CENTRE</span>
+          <span className="admin-reports-eyebrow">ADMIN REPORTS CENTRE</span>
           <h1 id="admin-reports-title">Reports</h1>
           <p>Generate, review and download detailed reports from LOCYFY platform records.</p>
         </div>
-        <div className="admin-reports-header-mark" aria-hidden="true"><FileText size={32} /></div>
       </header>
 
       <nav className="admin-report-categories" aria-label="Report categories" role="tablist">
@@ -484,7 +462,6 @@ export const AdminReportsPage: React.FC = () => {
               <div className="admin-report-state"><RefreshCw size={19} className="spinning" /> Loading report data…</div>
             ) : report.results.length === 0 ? (
               <div className="admin-report-state">
-                <FileText size={24} />
                 <span>No records found for the selected reporting period.</span>
               </div>
             ) : (
