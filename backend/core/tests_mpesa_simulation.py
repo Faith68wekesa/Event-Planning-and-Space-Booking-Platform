@@ -53,6 +53,26 @@ class MpesaSimulationTests(TestCase):
         )
         self.assertTrue(status_response.data['payment']['isSimulated'])
 
+    @patch('core.views.publish_realtime_event')
+    def test_simulation_publishes_admin_payment_update(self, publish_event):
+        response = self.client.post(
+            self.url,
+            {'bookingId': self.booking.id},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        payment = Payment.objects.get(booking=self.booking)
+        publish_event.assert_called_once_with(
+            'PAYMENT_STATUS_UPDATED',
+            include_admin=True,
+            message='A booking payment was recorded.',
+            booking_id=self.booking.pk,
+            payment_id=payment.pk,
+            status='SUCCESS',
+            is_simulated=True,
+        )
+
     def test_simulation_requires_authenticated_booking_owner(self):
         self.client.force_authenticate(user=None)
         response = self.client.post(

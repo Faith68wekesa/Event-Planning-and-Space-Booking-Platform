@@ -4336,6 +4336,15 @@ def mpesa_simulate_payment(request):
         mpesa_receipt_number=f'TEST-{simulation_id}',
         transaction_date=timezone.now().strftime('%Y%m%d%H%M%S'),
     )
+    publish_realtime_event(
+        'PAYMENT_STATUS_UPDATED',
+        include_admin=True,
+        message='A booking payment was recorded.',
+        booking_id=booking.pk,
+        payment_id=payment.pk,
+        status=payment.status,
+        is_simulated=True,
+    )
 
     return Response(
         {
@@ -4566,6 +4575,15 @@ def mpesa_callback(request):
                 payment.status = 'FAILED'
 
             payment.save()
+            publish_realtime_event(
+                'PAYMENT_STATUS_UPDATED',
+                include_admin=True,
+                message='A booking payment status was updated.',
+                booking_id=booking.pk,
+                payment_id=payment.pk,
+                status=payment.status,
+                is_simulated=False,
+            )
             if schedule_payout:
                 transaction.on_commit(
                     lambda payment_id=payment.id: payout_service.initiate_provider_payout(payment_id)

@@ -76,6 +76,26 @@ class MpesaCommissionTests(TestCase):
             },
         }
 
+    @patch('core.views.publish_realtime_event')
+    def test_successful_collection_publishes_admin_payment_update(self, publish_event):
+        response = self.client.post(
+            '/api/mpesa/callback/',
+            self.stk_callback,
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.payment.refresh_from_db()
+        publish_event.assert_called_once_with(
+            'PAYMENT_STATUS_UPDATED',
+            include_admin=True,
+            message='A booking payment status was updated.',
+            booking_id=self.booking.pk,
+            payment_id=self.payment.pk,
+            status='SUCCESS',
+            is_simulated=False,
+        )
+
     @patch(
         'core.services.payouts.mpesa.initiate_b2c_payout',
         return_value={

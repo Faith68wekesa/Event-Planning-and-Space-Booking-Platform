@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import type { Venue, Vendor, VenueOwner, VerificationStatus, User, Booking, Review, PlatformStats, BookingStatus, VerificationDocument, AdminAnalyticsData, NotificationItem } from '../../types';
+import type { Venue, Vendor, VenueOwner, VerificationStatus, User, Booking, Review, PlatformStats, VerificationDocument, AdminAnalyticsData, NotificationItem } from '../../types';
 import {
   ShieldCheck, Building2, UserCheck,
-  X, Eye, Clock, MapPin, ExternalLink,
+  X, Clock, MapPin, ExternalLink,
   Users, Star, Trash2, Edit3, RefreshCw,
   Search, CheckCircle2, ArrowUpRight, DollarSign,
   UserX, Shield, AlertCircle, ShieldAlert, Lock, ArrowLeft, FileText, AlertTriangle, Menu,
@@ -55,7 +55,7 @@ interface UnifiedAccount {
   rawItem: Vendor | VenueOwner;
 }
 
-type AdminTab = 'overview' | 'users' | 'bookings' | 'venues' | 'verifications' | 'reviews' | 'analytics' | 'settings' | 'profile';
+type AdminTab = 'overview' | 'users' | 'commissions' | 'venues' | 'verifications' | 'reviews' | 'analytics' | 'settings' | 'profile';
 
 const LEGACY_SERVICE_CATEGORIES = new Set([
   'PHOTOGRAPHY',
@@ -118,10 +118,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }, [homeRequest]);
 
   useEffect(() => {
-    if (activeTab === 'bookings') setActiveTab('overview');
-  }, [activeTab]);
-
-  useEffect(() => {
     const closeAccountMenu = (event: MouseEvent) => {
       if (!accountMenuRef.current?.contains(event.target as Node)) setShowAccountMenu(false);
     };
@@ -153,8 +149,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [userRoleFilter, setUserRoleFilter] = useState<string>('ALL');
   const [userProviderTypeFilter, setUserProviderTypeFilter] = useState<'ALL' | 'VENUE' | 'VENDOR'>('ALL');
 
-  const [bookingSearch, setBookingSearch] = useState('');
-  const [bookingStatusFilter, setBookingStatusFilter] = useState<string>('ALL');
+  const [commissionSearch, setCommissionSearch] = useState('');
 
   const [venueSearch, setVenueSearch] = useState('');
   const [venueTypeFilter, setVenueTypeFilter] = useState<'ALL' | 'VENUE' | 'VENDOR'>('ALL');
@@ -226,11 +221,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Modals
   const [selectedAccount, setSelectedAccount] = useState<UnifiedAccount | null>(null);
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
-  const [retryingPayoutId, setRetryingPayoutId] = useState<number | null>(null);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [newRoleSelection, setNewRoleSelection] = useState<string>('CUSTOMER');
   const [deleteConfirm, setDeleteConfirm] = useState<{
-    type: 'user' | 'booking' | 'venue' | 'review';
+    type: 'user' | 'venue' | 'review';
     id: number;
     title: string;
   } | null>(null);
@@ -330,7 +324,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
         if (
           event.type === 'NEW_BOOKING' ||
-          event.type === 'BOOKING_STATUS_UPDATED'
+          event.type === 'BOOKING_STATUS_UPDATED' ||
+          event.type === 'PAYMENT_STATUS_UPDATED'
         ) {
           if (event.booking_id) {
             const booking = await ApiService.getBookingById(event.booking_id);
@@ -410,7 +405,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const handleOpenNotification = (notification: NotificationItem) => {
     const adminTabs: AdminTab[] = [
       'overview', 'users', 'venues', 'verifications',
-      'reviews', 'analytics', 'settings', 'profile',
+      'reviews', 'analytics', 'commissions', 'settings', 'profile',
     ];
     if (notification.target_tab && adminTabs.includes(notification.target_tab as AdminTab)) {
       setActiveTab(notification.target_tab as AdminTab);
@@ -503,65 +498,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }
     } catch {
       toast.error('Error deleting user.', { id: toastId });
-    } finally {
-      setDeleteConfirm(null);
-    }
-  };
-
-  // Booking Handlers
-  const handleUpdateBookingStatus = async (bookingId: number, status: BookingStatus) => {
-    const toastId = toast.loading(`Marking booking #${bookingId} as ${status}...`);
-    try {
-      const res = await ApiService.updateBookingStatus(bookingId, status);
-      if (res.success) {
-        const updatedBooking = (res.data || { id: bookingId, status }) as Booking;
-        setBookings(prev => prev.map(b => b.id === bookingId ? { ...b, ...updatedBooking } : b));
-        if (selectedBooking && selectedBooking.id === bookingId) {
-          setSelectedBooking(prev => prev ? { ...prev, ...updatedBooking } : null);
-        }
-        toast.success(`Booking #${bookingId} is now ${status}.`, { id: toastId });
-        // Refresh stats
-        const updatedStats = await ApiService.getStats();
-        if (updatedStats) setStats(updatedStats);
-      } else {
-        toast.error(res.error || 'Failed to update booking status.', { id: toastId });
-      }
-    } catch {
-      toast.error('Error updating booking.', { id: toastId });
-    }
-  };
-
-  const handleRetryProviderPayout = async (paymentId: number) => {
-    setRetryingPayoutId(paymentId);
-    try {
-      const updatedBooking = await ApiService.retryProviderPayout(paymentId);
-      setBookings(prev => prev.map(booking => (
-        booking.id === updatedBooking.id ? updatedBooking : booking
-      )));
-      setSelectedBooking(updatedBooking);
-      toast.success('Payout retry submitted. The final result will update when confirmed.');
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to retry provider payout.');
-    } finally {
-      setRetryingPayoutId(null);
-    }
-  };
-
-  const handleDeleteBooking = async (id: number) => {
-    const toastId = toast.loading(`Deleting booking #${id}...`);
-    try {
-      const ok = await ApiService.deleteBooking(id);
-      if (ok) {
-        setBookings(prev => prev.filter(b => b.id !== id));
-        if (selectedBooking?.id === id) setSelectedBooking(null);
-        toast.success('Booking deleted successfully.', { id: toastId });
-        const updatedStats = await ApiService.getStats();
-        if (updatedStats) setStats(updatedStats);
-      } else {
-        toast.error('Failed to delete booking.', { id: toastId });
-      }
-    } catch {
-      toast.error('Error deleting booking.', { id: toastId });
     } finally {
       setDeleteConfirm(null);
     }
@@ -830,18 +766,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return true;
   });
 
-  const filteredBookings = bookings.filter(b => {
-    if (bookingStatusFilter !== 'ALL' && b.status !== bookingStatusFilter) return false;
-    if (bookingSearch) {
-      const q = bookingSearch.toLowerCase();
-      const matchTitle = (b.event_title || '').toLowerCase().includes(q);
-      const matchCustomer = (b.customer_name || '').toLowerCase().includes(q) || (b.customer_email || '').toLowerCase().includes(q);
-      const matchVenue = (b.venue_details?.title || '').toLowerCase().includes(q);
-      const matchVendor = (b.vendor_details?.business_name || '').toLowerCase().includes(q);
-      if (!matchTitle && !matchCustomer && !matchVenue && !matchVendor) return false;
-    }
-    return true;
+  const filteredCommissionBookings = bookings.filter(booking => {
+    if (!commissionSearch) return true;
+    const query = commissionSearch.toLowerCase();
+    return [
+      booking.id.toString(),
+      booking.event_title,
+      booking.customer_name,
+      booking.customer_email,
+      booking.venue_details?.title,
+      booking.vendor_details?.business_name,
+    ].some(value => value?.toLowerCase().includes(query));
   });
+  const recordedCommissionTotal = bookings.reduce(
+    (total, booking) => total + Number(booking.payment_breakdown?.commission_amount || 0),
+    0,
+  );
+  const estimatedCommissionTotal = bookings.reduce(
+    (total, booking) => total + (
+      booking.payment_breakdown ? 0 : Number(booking.simulated_payment?.commission_estimate || 0)
+    ),
+    0,
+  );
 
   const usersById = new Map(users.map(user => [user.id, user]));
 
@@ -1497,55 +1443,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           )}
 
-          {/* TAB 3: BOOKINGS MANAGEMENT */}
-          {activeTab === 'bookings' && (
-            <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '24px', boxShadow: '0 2px 6px rgba(0,0,0,0.02)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '20px' }}>
+          {activeTab === 'commissions' && (
+            <section style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '24px', boxShadow: '0 2px 6px rgba(0,0,0,0.02)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px', marginBottom: '22px' }}>
                 <div>
-                  <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#1e293b', margin: '0 0 4px' }}>Platform Bookings Moderation</h2>
-                  <p style={{ margin: 0, color: '#64748b', fontSize: '0.85rem' }}>View client reservations, inspect financial totals, and override approval or cancellation states.</p>
+                  <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#1e293b', margin: '0 0 4px' }}>Booking Commissions</h2>
+                  <p style={{ margin: 0, color: '#64748b', fontSize: '0.85rem' }}>
+                    Read-only commission records by listing. Booking approvals and changes remain with the customer and provider.
+                  </p>
                 </div>
+                <div style={{ position: 'relative' }}>
+                  <Search size={16} color="#94a3b8" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
+                  <input
+                    type="search"
+                    placeholder="Search booking or listing..."
+                    value={commissionSearch}
+                    onChange={(event) => setCommissionSearch(event.target.value)}
+                    aria-label="Search booking commissions"
+                    style={{ padding: '8px 14px 8px 36px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.85rem', outline: 'none', width: '250px' }}
+                  />
+                </div>
+              </div>
 
-                <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <div style={{ position: 'relative' }}>
-                    <Search size={16} color="#94a3b8" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
-                    <input
-                      type="text"
-                      placeholder="Search title, venue, client..."
-                      value={bookingSearch}
-                      onChange={(e) => setBookingSearch(e.target.value)}
-                      style={{
-                        padding: '8px 14px 8px 36px',
-                        borderRadius: '8px',
-                        border: '1px solid #cbd5e1',
-                        fontSize: '0.85rem',
-                        outline: 'none',
-                        width: '230px',
-                      }}
-                    />
-                  </div>
-
-                  <select
-                    value={bookingStatusFilter}
-                    onChange={(e) => setBookingStatusFilter(e.target.value)}
-                    style={{
-                      padding: '8px 12px',
-                      borderRadius: '8px',
-                      border: '1px solid #cbd5e1',
-                      fontSize: '0.85rem',
-                      outline: 'none',
-                      background: '#fff',
-                      fontWeight: 600,
-                      color: '#334155',
-                    }}
-                  >
-                    <option value="ALL">All Statuses</option>
-                    <option value="PENDING">Pending Approval</option>
-                    <option value="APPROVED">Approved</option>
-                    <option value="COMPLETED">Completed</option>
-                    <option value="CANCELLED">Cancelled</option>
-                    <option value="REJECTED">Rejected</option>
-                  </select>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '14px', marginBottom: '22px' }}>
+                <div style={{ padding: '18px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '12px' }}>
+                  <div style={{ color: '#166534', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase' }}>Recorded Commission</div>
+                  <div style={{ color: '#15803d', fontSize: '1.6rem', fontWeight: 800, marginTop: '6px' }}>KES {recordedCommissionTotal.toLocaleString()}</div>
+                  <div style={{ color: '#64748b', fontSize: '0.75rem', marginTop: '4px' }}>From recorded payment breakdowns</div>
+                </div>
+                <div style={{ padding: '18px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '12px' }}>
+                  <div style={{ color: '#92400e', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase' }}>Simulated Estimates</div>
+                  <div style={{ color: '#b45309', fontSize: '1.6rem', fontWeight: 800, marginTop: '6px' }}>KES {estimatedCommissionTotal.toLocaleString()}</div>
+                  <div style={{ color: '#64748b', fontSize: '0.75rem', marginTop: '4px' }}>Shown separately; not counted as collected</div>
                 </div>
               </div>
 
@@ -1553,157 +1482,66 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
                   <thead>
                     <tr style={{ background: '#f8fafc', borderBottom: '2px solid #e2e8f0', color: '#64748b' }}>
-                      <th style={{ padding: '12px 16px', fontWeight: 700 }}>ID & Event</th>
-                      <th style={{ padding: '12px 16px', fontWeight: 700 }}>Reserved Listing</th>
-                      <th style={{ padding: '12px 16px', fontWeight: 700 }}>Customer</th>
-                      <th style={{ padding: '12px 16px', fontWeight: 700 }}>Date & Guests</th>
-                      <th style={{ padding: '12px 16px', fontWeight: 700 }}>Total Price</th>
-                      <th style={{ padding: '12px 16px', fontWeight: 700 }}>Status</th>
-                      <th style={{ padding: '12px 16px', fontWeight: 700, textAlign: 'right' }}>Actions</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 700 }}>Booking</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 700 }}>Booked Listing</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 700 }}>Customer</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 700 }}>Event Date</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 700 }}>Booking Status</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 700, textAlign: 'right' }}>Customer Paid</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 700, textAlign: 'right' }}>Commission</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 700, textAlign: 'right' }}>Details</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredBookings.length === 0 ? (
+                    {filteredCommissionBookings.length === 0 ? (
                       <tr>
-                        <td colSpan={7} style={{ padding: '36px', textAlign: 'center', color: '#94a3b8' }}>
-                          No bookings found for the selected filter.
+                        <td colSpan={8} style={{ padding: '36px', textAlign: 'center', color: '#94a3b8' }}>
+                          {bookings.length === 0 ? 'No booking records are available.' : 'No bookings match your search.'}
                         </td>
                       </tr>
-                    ) : (
-                      filteredBookings.map(b => (
-                        <tr key={b.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                          <td style={{ padding: '14px 16px' }}>
-                            <div style={{ fontWeight: 700, color: '#1e293b' }}>#{b.id} {b.event_title}</div>
-                            <div style={{ fontSize: '0.78rem', color: '#64748b' }}>Type: {b.event_type}</div>
-                          </td>
-                          <td style={{ padding: '14px 16px', color: '#334155' }}>
-                            {b.venue_details?.title || b.vendor_details?.business_name || (b.venue ? `Venue #${b.venue}` : `Vendor #${b.vendor}`)}
-                          </td>
-                          <td style={{ padding: '14px 16px' }}>
-                            <div style={{ fontWeight: 600, color: '#1e293b' }}>{b.customer_name}</div>
-                            {b.customer_email && <div style={{ fontSize: '0.78rem', color: '#64748b' }}>{b.customer_email}</div>}
-                          </td>
-                          <td style={{ padding: '14px 16px', color: '#64748b' }}>
-                            <div>{b.event_date}</div>
-                            <div style={{ fontSize: '0.78rem' }}>{b.guest_count} attendees</div>
-                          </td>
-                          <td style={{ padding: '14px 16px', fontWeight: 700, color: '#0d8a73' }}>
-                            KES {Number(b.total_price).toLocaleString()}
-                          </td>
-                          <td style={{ padding: '14px 16px' }}>
-                            <span style={{
-                              padding: '3px 8px',
-                              borderRadius: '999px',
-                              fontSize: '0.75rem',
-                              fontWeight: 700,
-                              background: b.status === 'APPROVED' ? '#ecfdf5' : b.status === 'PENDING' ? '#fef3c7' : b.status === 'COMPLETED' ? '#eff6ff' : '#fee2e2',
-                              color: b.status === 'APPROVED' ? '#059669' : b.status === 'PENDING' ? '#b45309' : b.status === 'COMPLETED' ? '#2563eb' : '#dc2626',
-                            }}>
-                              {b.status}
-                            </span>
-                          </td>
-                          <td style={{ padding: '14px 16px', textAlign: 'right' }}>
-                            <div style={{ display: 'inline-flex', gap: '6px' }}>
-                              <button
-                                onClick={() => setSelectedBooking(b)}
-                                title="View Details"
-                                style={{
-                                  padding: '6px 10px',
-                                  borderRadius: '6px',
-                                  border: '1px solid #cbd5e1',
-                                  background: '#fff',
-                                  color: '#334155',
-                                  cursor: 'pointer',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                  fontSize: '0.75rem',
-                                  fontWeight: 600,
-                                }}
-                              >
-                                <Eye size={13} /> View
-                              </button>
+                    ) : filteredCommissionBookings.map((booking) => {
+                      const recordedPayment = booking.payment_breakdown;
+                      const simulatedPayment = recordedPayment ? null : booking.simulated_payment;
+                      const listingName = booking.venue_details?.title
+                        || booking.vendor_details?.business_name
+                        || (booking.venue ? `Venue #${booking.venue}` : booking.vendor ? `Provider #${booking.vendor}` : 'Listing unavailable');
 
-                              {b.status === 'PENDING' && (
-                                <button
-                                  onClick={() => handleUpdateBookingStatus(b.id, 'APPROVED')}
-                                  title="Approve Booking"
-                                  style={{
-                                    padding: '6px 10px',
-                                    borderRadius: '6px',
-                                    border: 'none',
-                                    background: '#059669',
-                                    color: '#fff',
-                                    cursor: 'pointer',
-                                    fontSize: '0.75rem',
-                                    fontWeight: 700,
-                                  }}
-                                >
-                                  Approve
-                                </button>
-                              )}
-
-                              {b.status === 'APPROVED' && (
-                                <button
-                                  onClick={() => handleUpdateBookingStatus(b.id, 'COMPLETED')}
-                                  title="Mark Completed"
-                                  style={{
-                                    padding: '6px 10px',
-                                    borderRadius: '6px',
-                                    border: 'none',
-                                    background: '#2563eb',
-                                    color: '#fff',
-                                    cursor: 'pointer',
-                                    fontSize: '0.75rem',
-                                    fontWeight: 700,
-                                  }}
-                                >
-                                  Complete
-                                </button>
-                              )}
-
-                              {b.status !== 'CANCELLED' && (
-                                <button
-                                  onClick={() => handleUpdateBookingStatus(b.id, 'CANCELLED')}
-                                  title="Cancel Booking"
-                                  style={{
-                                    padding: '6px 8px',
-                                    borderRadius: '6px',
-                                    border: '1px solid #cbd5e1',
-                                    background: '#fff',
-                                    color: '#dc2626',
-                                    cursor: 'pointer',
-                                    fontSize: '0.75rem',
-                                    fontWeight: 600,
-                                  }}
-                                >
-                                  Cancel
-                                </button>
-                              )}
-
-                              <button
-                                onClick={() => setDeleteConfirm({ type: 'booking', id: b.id, title: `Booking #${b.id} (${b.event_title})` })}
-                                title="Delete Booking"
-                                style={{
-                                  padding: '6px 8px',
-                                  borderRadius: '6px',
-                                  border: '1px solid #fecdd3',
-                                  background: '#fff',
-                                  color: '#ef4444',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            </div>
+                      return (
+                        <tr key={booking.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                          <td style={{ padding: '14px', color: '#1e293b' }}>
+                            <strong>#{booking.id}</strong>
+                            <div style={{ color: '#64748b', fontSize: '0.78rem' }}>{booking.event_title}</div>
+                          </td>
+                          <td style={{ padding: '14px', color: '#334155' }}>{listingName}</td>
+                          <td style={{ padding: '14px', color: '#334155' }}>{booking.customer_name || booking.customer_full_name || '—'}</td>
+                          <td style={{ padding: '14px', color: '#64748b' }}>{booking.event_date || '—'}</td>
+                          <td style={{ padding: '14px', color: '#64748b' }}>{booking.status}</td>
+                          <td style={{ padding: '14px', textAlign: 'right', color: '#334155' }}>
+                            {recordedPayment ? `KES ${Number(recordedPayment.customer_paid).toLocaleString()}` : '—'}
+                          </td>
+                          <td style={{ padding: '14px', textAlign: 'right', fontWeight: 700, color: recordedPayment ? '#15803d' : simulatedPayment ? '#b45309' : '#64748b' }}>
+                            {recordedPayment
+                              ? `KES ${Number(recordedPayment.commission_amount).toLocaleString()}`
+                              : simulatedPayment
+                                ? `KES ${Number(simulatedPayment.commission_estimate).toLocaleString()} (est.)`
+                                : 'No payment record'}
+                          </td>
+                          <td style={{ padding: '14px', textAlign: 'right' }}>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedBooking(booking)}
+                              style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', color: '#334155', cursor: 'pointer', fontSize: '0.78rem', fontWeight: 600 }}
+                            >
+                              View
+                            </button>
                           </td>
                         </tr>
-                      ))
-                    )}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
-            </div>
+            </section>
           )}
 
           {/* TAB 4: VENUES & SPACES MODERATION */}
@@ -3322,18 +3160,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           Manual reconciliation required; no automatic refund or reversal is performed.
                         </div>
                       )}
-                      {selectedBooking.payment_breakdown.payout_status === 'FAILED'
-                        && selectedBooking.payment_breakdown.payout_retryable
-                        && !selectedBooking.payment_breakdown.manual_reconciliation_required && (
-                          <button
-                            type="button"
-                            onClick={() => handleRetryProviderPayout(selectedBooking.payment_breakdown!.payment_id)}
-                            disabled={retryingPayoutId === selectedBooking.payment_breakdown.payment_id}
-                            style={{ marginTop: '10px', padding: '8px 12px', border: 'none', borderRadius: '7px', background: '#2563eb', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
-                          >
-                            {retryingPayoutId === selectedBooking.payment_breakdown.payment_id ? 'Retrying…' : 'Retry provider payout'}
-                          </button>
-                        )}
                     </div>
                   )}
 
@@ -3354,30 +3180,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   >
                     Close
                   </button>
-                  {selectedBooking.status === 'PENDING' && (
-                    <button
-                      onClick={() => handleUpdateBookingStatus(selectedBooking.id, 'APPROVED')}
-                      style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#059669', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
-                    >
-                      Approve Booking
-                    </button>
-                  )}
-                  {selectedBooking.status === 'APPROVED' && (
-                    <button
-                      onClick={() => handleUpdateBookingStatus(selectedBooking.id, 'COMPLETED')}
-                      style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#2563eb', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
-                    >
-                      Mark Completed
-                    </button>
-                  )}
-                  {selectedBooking.status !== 'CANCELLED' && (
-                    <button
-                      onClick={() => handleUpdateBookingStatus(selectedBooking.id, 'CANCELLED')}
-                      style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#dc2626', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
-                    >
-                      Cancel Booking
-                    </button>
-                  )}
                 </div>
               </div>
             </div>
@@ -3478,7 +3280,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <button
                     onClick={() => {
                       if (deleteConfirm.type === 'user') handleDeleteUser(deleteConfirm.id);
-                      else if (deleteConfirm.type === 'booking') handleDeleteBooking(deleteConfirm.id);
                       else if (deleteConfirm.type === 'venue') handleDeleteVenue(deleteConfirm.id, deleteConfirm.title);
                       else if (deleteConfirm.type === 'review') handleDeleteReview(deleteConfirm.id);
                     }}
