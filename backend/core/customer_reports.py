@@ -231,6 +231,26 @@ def _build_payments(user, window, params):
         cancelled=Count('id', filter=Q(status='CANCELLED')),
     )
     paid_total = successful.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+    records = queryset
+    search = (params.get('search') or '').strip()
+    if search:
+        search_query = (
+            Q(mpesa_receipt_number__icontains=search)
+            | Q(checkout_request_id__icontains=search)
+            | Q(booking__venue__title__icontains=search)
+            | Q(booking__vendor__business_name__icontains=search)
+            | Q(booking__venue__vendor__business_name__icontains=search)
+            | Q(booking__venue__owner__business_name__icontains=search)
+            | Q(booking__event_title__icontains=search)
+            | Q(status__icontains=search)
+        )
+        booking_search = search.lstrip('#')
+        if booking_search.isdigit():
+            search_query |= Q(booking_id=int(booking_search))
+        if search.casefold() in {'mpesa', 'm-pesa', 'm pesa'}:
+            search_query |= Q(pk__isnull=False)
+        records = records.filter(search_query)
+
     return ReportDefinition(
         title='My Payment Report',
         columns=[
@@ -254,7 +274,7 @@ def _build_payments(user, window, params):
             _metric('cancelled_payments', 'Cancelled payments', summary['cancelled']),
             _metric('refund_tracking', 'Refund information', 'Not tracked in payment records', 'text'),
         ],
-        records=queryset.order_by('-report_timestamp', '-id'),
+        records=records.order_by('-report_timestamp', '-id'),
         serialize=_serialize_payment,
     ), None
 

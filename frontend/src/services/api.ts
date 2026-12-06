@@ -1627,11 +1627,7 @@ export const ApiService = {
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
-      const requestUrl = new URL(response.url);
-      throw new Error(formatApiError(
-        data,
-        `Failed to load report from ${requestUrl.origin}${requestUrl.pathname} (${response.status}).`,
-      ));
+      throw new Error(formatApiError(data, `Failed to load report (${response.status}).`));
     }
     return data as AdminReportResponse;
   },
@@ -1644,7 +1640,11 @@ export const ApiService = {
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
-      throw new Error(formatApiError(data, `Failed to load report (${response.status}).`));
+      const requestUrl = new URL(response.url);
+      throw new Error(formatApiError(
+        data,
+        `Failed to load report from ${requestUrl.origin}${requestUrl.pathname} (${response.status}).`,
+      ));
     }
     return data as CustomerReportResponse;
   },

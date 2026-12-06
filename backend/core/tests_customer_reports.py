@@ -210,6 +210,25 @@ class CustomerReportsTests(TestCase):
         self.assertEqual(self.summary_value(spending, 'refund_tracking'), 'Not tracked in payment records')
         self.assertEqual(spending.data['charts']['category_spending'][0]['amount'], '2000.00')
 
+    def test_payment_search_filters_transaction_rows_without_changing_summary_totals(self):
+        first_booking = self.create_booking()
+        second_booking = self.create_booking()
+        self.create_payment(first_booking, 'search-receipt-one', '1250.00')
+        self.create_payment(second_booking, 'search-receipt-two', '750.00', status='PENDING')
+
+        response = self.get_report(
+            'payments',
+            period='daily',
+            date='2026-03-15',
+            search='search-receipt-one',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data['results']), 1)
+        self.assertEqual(response.data['results'][0]['transaction_reference'], 'SEARCH-RECEIPT-ONE')
+        self.assertEqual(self.summary_value(response, 'total_transactions'), 2)
+        self.assertEqual(self.summary_value(response, 'successful_amount'), '1250.00')
+
     def test_customer_with_no_report_records_gets_empty_results_and_zero_summaries(self):
         for category in REPORT_CATEGORIES:
             with self.subTest(category=category):
