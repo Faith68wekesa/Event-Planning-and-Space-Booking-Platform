@@ -401,7 +401,10 @@ def _performance_report(context, window, params):
     booking_status = _choice(params, 'status', BOOKING_STATUSES)
     if booking_status:
         bookings = bookings.filter(status=booking_status)
-    payments = list(_window_payments(context, window))
+    payment_queryset = _window_payments(context, window)
+    if booking_status:
+        payment_queryset = payment_queryset.filter(booking__status=booking_status)
+    payments = list(payment_queryset)
     payment_totals = _payment_totals(payments)
     counts = _status_counts(bookings, BOOKING_STATUSES)
     reviews = _window_reviews(context, window)
@@ -412,6 +415,33 @@ def _performance_report(context, window, params):
         window,
     )
     listings = list(context['listings'])
+    listing_booking_counts = defaultdict(int)
+    for row in bookings.filter(venue__isnull=False).values('venue_id').annotate(count=Count('id')):
+        listing_booking_counts[row['venue_id']] = row['count']
+    listing_earnings = defaultdict(lambda: Decimal('0.00'))
+    for payment in payments:
+        if payment.status == 'SUCCESS' and payment.booking.venue_id:
+            _, provider_net, _ = _payment_split(payment)
+            listing_earnings[payment.booking.venue_id] += provider_net
+    top_performing_listings = [
+        {
+            'listing': listing.title,
+            'category': CATEGORY_LABELS.get(listing.category, listing.category),
+            'listing_type': listing.get_listing_type_display(),
+            'booking_count': listing_booking_counts[listing.pk],
+            'provider_net_earnings': _money_string(listing_earnings[listing.pk]),
+        }
+        for listing in listings
+        if listing_booking_counts[listing.pk] or listing_earnings[listing.pk]
+    ]
+    top_performing_listings.sort(
+        key=lambda item: (item['booking_count'], Decimal(item['provider_net_earnings'])),
+        reverse=True,
+    )
+    recent_bookings = [
+        _booking_row(booking)
+        for booking in bookings.order_by('-created_at', '-id')[:5]
+    ]
     return ReportDefinition(
         title='Business Performance Report',
         summary=[
@@ -439,9 +469,20 @@ def _performance_report(context, window, params):
         serialize=lambda record: record,
     ), {
         'booking_performance': booking_series,
+        'booking_status_breakdown': [
+            {'label': label, 'status': status, 'bookings': counts[status]}
+            for status, label in (
+                ('PENDING', 'Pending'),
+                ('APPROVED', 'Confirmed'),
+                ('COMPLETED', 'Completed'),
+                ('CANCELLED', 'Cancelled'),
+            )
+        ],
         'earnings_performance': earnings_series,
         'monthly_earnings': monthly_series,
         'yearly_earnings': yearly_series,
+        'recent_booking_activity': recent_bookings,
+        'top_performing_listings': top_performing_listings[:5],
     }
 
 

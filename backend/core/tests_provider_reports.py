@@ -245,6 +245,56 @@ class ProviderReportsTests(TestCase):
         self.assertEqual(vendor_response.data['results'][0]['listing'], self.other_venue.title)
 
     @override_settings(PLATFORM_COMMISSION_RATE='0.10')
+    def test_performance_overview_charts_and_activity_respect_booking_status(self):
+        pending_booking = self.create_booking(status='PENDING')
+        completed_booking = self.create_booking(status='COMPLETED')
+        self.create_payment(pending_booking, 'pending-booking-paid', '5000.00')
+        self.create_payment(
+            completed_booking,
+            'completed-booking-paid',
+            '10000.00',
+            commission='1000.00',
+            provider_net='9000.00',
+        )
+
+        response = self.get_report(
+            'performance',
+            period='daily',
+            date='2026-03-15',
+            status='COMPLETED',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(self.summary_value(response, 'completed_bookings'), 1)
+        self.assertEqual(self.summary_value(response, 'pending_bookings'), 0)
+        self.assertEqual(self.summary_value(response, 'provider_net_earnings'), '9000.00')
+        self.assertEqual(response.data['charts']['booking_performance'][0]['bookings'], 1)
+        self.assertEqual(response.data['charts']['earnings_performance'][0]['provider_net'], '9000.00')
+        self.assertEqual(
+            response.data['charts']['booking_status_breakdown'],
+            [
+                {'label': 'Pending', 'status': 'PENDING', 'bookings': 0},
+                {'label': 'Confirmed', 'status': 'APPROVED', 'bookings': 0},
+                {'label': 'Completed', 'status': 'COMPLETED', 'bookings': 1},
+                {'label': 'Cancelled', 'status': 'CANCELLED', 'bookings': 0},
+            ],
+        )
+        self.assertEqual(
+            [row['booking_reference'] for row in response.data['charts']['recent_booking_activity']],
+            [f'#{completed_booking.pk}'],
+        )
+        self.assertEqual(
+            response.data['charts']['top_performing_listings'],
+            [{
+                'listing': self.venue.title,
+                'category': 'Wedding Gardens & Halls',
+                'listing_type': 'Venue',
+                'booking_count': 1,
+                'provider_net_earnings': '9000.00',
+            }],
+        )
+
+    @override_settings(PLATFORM_COMMISSION_RATE='0.10')
     def test_earnings_only_count_successful_real_collections_and_separate_payouts(self):
         booking = self.create_booking(status='APPROVED')
         self.create_payment(

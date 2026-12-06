@@ -82,7 +82,7 @@ const REPORTS: Array<{ key: ProviderReportCategory; label: string; Icon: LucideI
   { key: 'bookings', label: 'Bookings', Icon: CalendarDays },
   { key: 'earnings', label: 'Earnings', Icon: Wallet },
   { key: 'payouts', label: 'Payouts', Icon: CreditCard },
-  { key: 'reviews', label: 'Reviews & ratings', Icon: Star },
+  { key: 'reviews', label: 'Reviews & Ratings', Icon: Star },
   { key: 'cancellations', label: 'Cancellations', Icon: XCircle },
   { key: 'availability', label: 'Availability', Icon: Clock3 },
 ];
@@ -193,7 +193,7 @@ function ReportChart({
                 <span className="provider-reports__bar-track">
                   <span
                     className="provider-reports__bar-fill"
-                    style={{ height: `${Math.max(3, (value / max) * 100)}%` }}
+                    style={{ height: value > 0 ? `${Math.max(3, (value / max) * 100)}%` : '0%' }}
                   />
                 </span>
                 <span className="provider-reports__bar-label">{label}</span>
@@ -205,6 +205,68 @@ function ReportChart({
         <p className="provider-reports__chart-empty">No data for this period.</p>
       )}
       <span className="provider-reports__sr-only">{valueLabel}</span>
+    </article>
+  );
+}
+
+function EarningsTrendChart({ rows }: { rows: ProviderReportChartEntry[] }) {
+  const width = Math.max(480, rows.length * 52);
+  const height = 190;
+  const padding = { top: 16, right: 16, bottom: 24, left: 16 };
+  const graphHeight = height - padding.top - padding.bottom;
+  const max = Math.max(1, ...rows.map(row => numericValue(row.provider_net)));
+  const points = rows.map((row, index) => {
+    const x = rows.length <= 1
+      ? width / 2
+      : padding.left + index * ((width - padding.left - padding.right) / (rows.length - 1));
+    const y = padding.top + graphHeight - (numericValue(row.provider_net) / max) * graphHeight;
+    return { x, y, label: String(row.period ?? ''), value: numericValue(row.provider_net) };
+  });
+  const labelStep = Math.max(1, Math.ceil(points.length / 6));
+  const labels = points.filter((_, index) => index % labelStep === 0 || index === points.length - 1);
+  const line = points.map(point => `${point.x},${point.y}`).join(' ');
+  const area = points.length
+    ? `${points[0].x},${height - padding.bottom} ${line} ${points[points.length - 1].x},${height - padding.bottom}`
+    : '';
+
+  return (
+    <article className="provider-reports__chart-card provider-reports__chart-card--trend">
+      <div className="provider-reports__chart-title">
+        <div>
+          <h3>Earnings trend</h3>
+          <p>Provider net from successful payments in the selected period</p>
+        </div>
+        <span>KES</span>
+      </div>
+      {points.length ? (
+        <div className="provider-reports__trend-scroll">
+          <svg
+            className="provider-reports__trend-svg"
+            width={width}
+            height={height}
+            viewBox={`0 0 ${width} ${height}`}
+            role="img"
+            aria-label="Provider net earnings trend"
+          >
+            {[0, 0.5, 1].map(fraction => {
+              const y = padding.top + graphHeight * fraction;
+              return <line key={fraction} x1={padding.left} x2={width - padding.right} y1={y} y2={y} className="provider-reports__trend-gridline" />;
+            })}
+            <polygon points={area} className="provider-reports__trend-area" />
+            <polyline points={line} className="provider-reports__trend-line" />
+            {points.map(point => (
+              <circle key={`${point.label}-${point.x}`} cx={point.x} cy={point.y} r="3.5" className="provider-reports__trend-point">
+                <title>{`${point.label}: KES ${point.value.toLocaleString('en-KE', { minimumFractionDigits: 2 })}`}</title>
+              </circle>
+            ))}
+          </svg>
+          <div className="provider-reports__trend-labels" style={{ width }}>
+            {labels.map(point => <span key={point.label}>{point.label}</span>)}
+          </div>
+        </div>
+      ) : (
+        <p className="provider-reports__chart-empty">No earnings recorded for this period.</p>
+      )}
     </article>
   );
 }
@@ -248,12 +310,14 @@ export function ProviderReportsPage({ listings }: { listings: Venue[] }) {
   const applyFilters = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setPage(1);
+    setReport(null);
     setFilters({ ...draftFilters });
   };
 
   const changeCategory = (nextCategory: ProviderReportCategory) => {
     setCategory(nextCategory);
     setPage(1);
+    setReport(null);
     setDraftFilters(current => ({
       ...current,
       status: '',
@@ -274,6 +338,13 @@ export function ProviderReportsPage({ listings }: { listings: Venue[] }) {
       listing_type: '',
       approval_status: '',
     }));
+  };
+
+  const clearFilters = () => {
+    setDraftFilters(INITIAL_FILTERS);
+    setFilters(INITIAL_FILTERS);
+    setPage(1);
+    setReport(null);
   };
 
   const downloadReport = async (format: 'csv' | 'pdf') => {
@@ -398,6 +469,21 @@ export function ProviderReportsPage({ listings }: { listings: Venue[] }) {
     item.format !== 'text'
     && !(category === 'earnings' && paymentBreakdownKeys.includes(item.key))
   ));
+  const performancePrimaryKeys = [
+    'total_listings',
+    'confirmed_bookings',
+    'completed_bookings',
+    'pending_bookings',
+    'provider_net_earnings',
+  ];
+  const performanceSecondaryKeys = ['cancelled_bookings', 'average_rating', 'total_reviews'];
+  const getSummaryItem = (key: string) => summaryItems.find(item => item.key === key);
+  const performancePrimaryItems = performancePrimaryKeys
+    .map(getSummaryItem)
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  const performanceSecondaryItems = performanceSecondaryKeys
+    .map(getSummaryItem)
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
   const noteItems = summaryItems.filter(item => item.format === 'text');
   const chartData = report?.charts || {};
 
@@ -405,8 +491,7 @@ export function ProviderReportsPage({ listings }: { listings: Venue[] }) {
     <section className="provider-reports">
       <header className="provider-reports__header">
         <div>
-          <span className="provider-reports__eyebrow">BUSINESS REPORTING</span>
-          <h2>Performance at a glance</h2>
+          <h2>Provider Reports</h2>
           <p>Track bookings, earnings, payouts and customer feedback from your real business records.</p>
         </div>
         <button
@@ -525,7 +610,10 @@ export function ProviderReportsPage({ listings }: { listings: Venue[] }) {
           </select>
         </label>
         {specialStatusFilter()}
-        <button className="provider-reports__apply" type="submit">Apply filters</button>
+        <div className="provider-reports__filter-actions">
+          <button className="provider-reports__apply" type="submit">Apply filters</button>
+          <button className="provider-reports__clear" type="button" onClick={clearFilters}>Clear filters</button>
+        </div>
       </form>
 
       {error && <div className="provider-reports__error" role="alert">{error}</div>}
@@ -551,8 +639,48 @@ export function ProviderReportsPage({ listings }: { listings: Venue[] }) {
             </div>
           </div>
 
-          <div className="provider-reports__summary-grid">
-            {cardItems.map((item, index) => {
+          {category === 'performance' ? (
+            <>
+              <div className="provider-reports__summary-grid provider-reports__summary-grid--overview">
+                {performancePrimaryItems.map((item, index) => {
+                  const Icon = SUMMARY_ICONS[item.key] || BarChart3;
+                  return (
+                    <article className="provider-reports__summary-card" key={item.key}>
+                      <span className={`provider-reports__summary-icon provider-reports__summary-icon--${index % 4}`}>
+                        <Icon size={18} />
+                      </span>
+                      <span className="provider-reports__summary-label">{item.label}</span>
+                      <strong>{displayValue(item.value, item.format)}</strong>
+                      {item.key === 'total_listings' && (
+                        <small className="provider-reports__summary-breakdown">
+                          {getSummaryItem('total_venues')?.value ?? 0} venues · {getSummaryItem('total_services')?.value ?? 0} services
+                        </small>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+              <div className="provider-reports__summary-grid provider-reports__summary-grid--secondary">
+                {performanceSecondaryItems.map((item, index) => {
+                  const Icon = SUMMARY_ICONS[item.key] || BarChart3;
+                  return (
+                    <article className="provider-reports__summary-card" key={item.key}>
+                      <span className={`provider-reports__summary-icon provider-reports__summary-icon--${index % 4}`}>
+                        <Icon size={18} />
+                      </span>
+                      <span className="provider-reports__summary-label">{item.label}</span>
+                      <strong>{displayValue(item.value, item.format)}</strong>
+                    </article>
+                  );
+                })}
+              </div>
+              <p className="provider-reports__period-note">
+                Listing totals are current inventory; booking and earnings figures reflect the selected period and filters.
+              </p>
+            </>
+          ) : (
+            <div className="provider-reports__summary-grid">
+              {cardItems.map((item, index) => {
               const Icon = SUMMARY_ICONS[item.key] || BarChart3;
               return (
                 <article className="provider-reports__summary-card" key={item.key}>
@@ -563,8 +691,9 @@ export function ProviderReportsPage({ listings }: { listings: Venue[] }) {
                   <strong>{displayValue(item.value, item.format)}</strong>
                 </article>
               );
-            })}
-          </div>
+              })}
+            </div>
+          )}
 
           {category === 'earnings' && (
             <section className="provider-reports__breakdown">
@@ -583,10 +712,80 @@ export function ProviderReportsPage({ listings }: { listings: Venue[] }) {
           )}
 
           {category === 'performance' && (
-            <div className="provider-reports__charts">
-              <ReportChart title="Booking performance" rows={chartData.booking_performance || []} valueKey="bookings" valueLabel="Bookings" />
-              <ReportChart title="Provider net earnings" rows={chartData.earnings_performance || []} valueKey="provider_net" valueLabel="KES" currency />
-            </div>
+            <>
+              <div className="provider-reports__overview-charts">
+                <EarningsTrendChart rows={chartData.earnings_performance || []} />
+                <ReportChart
+                  title="Booking performance by status"
+                  rows={chartData.booking_status_breakdown || []}
+                  valueKey="bookings"
+                  valueLabel="Bookings"
+                />
+                <div className="provider-reports__overview-chart-wide">
+                  <ReportChart title="Bookings over time" rows={chartData.booking_performance || []} valueKey="bookings" valueLabel="Bookings" />
+                </div>
+              </div>
+              <div className="provider-reports__overview-lists">
+                <section className="provider-reports__list-card">
+                  <div className="provider-reports__list-heading">
+                    <div>
+                      <span className="provider-reports__section-kicker">LATEST BOOKINGS</span>
+                      <h3>Recent booking activity</h3>
+                    </div>
+                    <span>Latest 5</span>
+                  </div>
+                  {chartData.recent_booking_activity?.length ? (
+                    <div className="provider-reports__table-wrap">
+                      <table>
+                        <thead>
+                          <tr><th>Reference</th><th>Listing / customer</th><th>Event date</th><th>Amount</th><th>Status</th></tr>
+                        </thead>
+                        <tbody>
+                          {chartData.recent_booking_activity.map((booking, index) => (
+                            <tr key={`${booking.booking_reference}-${index}`}>
+                              <td>{booking.booking_reference ?? '—'}</td>
+                              <td><strong>{booking.listing ?? '—'}</strong><br /><span>{booking.customer ?? '—'}</span></td>
+                              <td>{booking.event_date ?? '—'}</td>
+                              <td>KES {booking.amount ?? '0.00'}</td>
+                              <td>{booking.status ?? '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : <p className="provider-reports__chart-empty">No bookings for this period and filter selection.</p>}
+                </section>
+
+                <section className="provider-reports__list-card">
+                  <div className="provider-reports__list-heading">
+                    <div>
+                      <span className="provider-reports__section-kicker">LISTING COMPARISON</span>
+                      <h3>Top performing listings</h3>
+                    </div>
+                    <span>By bookings and net earnings</span>
+                  </div>
+                  {chartData.top_performing_listings?.length ? (
+                    <div className="provider-reports__table-wrap">
+                      <table>
+                        <thead>
+                          <tr><th>Listing</th><th>Category</th><th>Bookings</th><th>Provider net</th></tr>
+                        </thead>
+                        <tbody>
+                          {chartData.top_performing_listings.map((listing, index) => (
+                            <tr key={`${listing.listing}-${index}`}>
+                              <td><strong>{listing.listing ?? '—'}</strong><br /><span>{listing.listing_type ?? '—'}</span></td>
+                              <td>{listing.category ?? '—'}</td>
+                              <td>{listing.booking_count ?? 0}</td>
+                              <td>KES {listing.provider_net_earnings ?? '0.00'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : <p className="provider-reports__chart-empty">No listing performance recorded for this period.</p>}
+                </section>
+              </div>
+            </>
           )}
           {category === 'earnings' && (
             <div className="provider-reports__charts">
@@ -617,17 +816,9 @@ export function ProviderReportsPage({ listings }: { listings: Venue[] }) {
           <section className="provider-reports__table-card">
             <div className="provider-reports__table-heading">
               <div>
-                <span className="provider-reports__section-kicker">REPORT DETAILS</span>
-                <h3>{category === 'payouts' ? 'Payout history' : report.title}</h3>
+                <span className="provider-reports__section-kicker">{category === 'performance' ? 'FINANCIAL SNAPSHOT' : 'REPORT DETAILS'}</span>
+                <h3>{category === 'payouts' ? 'Payout history' : category === 'performance' ? 'Financial summary' : report.title}</h3>
                 <p>{report.pagination.total_records} records · page {report.pagination.page} of {report.pagination.total_pages}</p>
-              </div>
-              <div className="provider-reports__table-downloads">
-                <button type="button" onClick={() => void downloadReport('csv')} disabled={downloading !== null}>
-                  <FileSpreadsheet size={15} /> CSV
-                </button>
-                <button type="button" onClick={() => void downloadReport('pdf')} disabled={downloading !== null}>
-                  <FileText size={15} /> PDF
-                </button>
               </div>
             </div>
 

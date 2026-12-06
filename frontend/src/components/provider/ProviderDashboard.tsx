@@ -1167,7 +1167,7 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
         </header>
 
         {/* Top Header Row for non-overview tabs */}
-        {activeTab !== 'overview' && activeTab !== 'create_listing' && (
+        {activeTab !== 'overview' && activeTab !== 'create_listing' && activeTab !== 'reports' && (
           <div className="vendor-topbar">
             <div>
               <h1>{getPageTitle()}</h1>
