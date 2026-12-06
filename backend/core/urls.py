@@ -22,6 +22,7 @@ from .views import (
 )
 from .admin_reports import AdminReportExportView, AdminReportsView
 from .customer_reports import CustomerReportExportView, CustomerReportsView
+from .provider_reports import ProviderReportExportView, ProviderReportsView
 
 router = DefaultRouter()
 router.register(r'users', UserViewSet, basename='user')
@@ -62,6 +63,8 @@ urlpatterns = [
     path('admin/reports/export/<str:export_format>/', AdminReportExportView.as_view(), name='admin-reports-export'),
     path('customer/reports/', CustomerReportsView.as_view(), name='customer-reports'),
     path('customer/reports/export/<str:export_format>/', CustomerReportExportView.as_view(), name='customer-reports-export'),
+    path('provider/reports/', ProviderReportsView.as_view(), name='provider-reports'),
+    path('provider/reports/export/<str:export_format>/', ProviderReportExportView.as_view(), name='provider-reports-export'),
 
     # --- NEW: M-Pesa Daraja endpoints ---
     path('mpesa/simulate/', mpesa_simulate_payment, name='mpesa-simulate'),

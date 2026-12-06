@@ -6,6 +6,7 @@ import type {
 } from '../types';
 import type { AdminReportResponse } from '../types/adminReports';
 import type { CustomerReportResponse } from '../types/customerReports';
+import type { ProviderReportResponse } from '../types/providerReports';
 import { API_BASE_URL } from './apiBase';
 
 const API_BASE = `${API_BASE_URL}/api`;
@@ -143,6 +144,12 @@ const getCustomerReportAuthHeaders = (): Record<string, string> => {
   return headers;
 };
 
+const getProviderReportAuthHeaders = (): Record<string, string> => {
+  const headers = getAuthHeaders();
+  delete headers['X-User-Id'];
+  return headers;
+};
+
 const buildAdminReportQuery = (params: Record<string, string | number>): string => {
   const query = new URLSearchParams();
   Object.entries(params).forEach(([key, value]) => query.set(key, String(value)));
@@ -150,6 +157,12 @@ const buildAdminReportQuery = (params: Record<string, string | number>): string 
 };
 
 const buildCustomerReportQuery = (params: Record<string, string | number>): string => {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => query.set(key, String(value)));
+  return query.toString();
+};
+
+const buildProviderReportQuery = (params: Record<string, string | number>): string => {
   const query = new URLSearchParams();
   Object.entries(params).forEach(([key, value]) => query.set(key, String(value)));
   return query.toString();
@@ -1672,6 +1685,47 @@ export const ApiService = {
     const contentDisposition = response.headers.get('Content-Disposition') || '';
     const filename = /filename="?([^";]+)"?/i.exec(contentDisposition)?.[1]
       || `locyfy-customer-report.${format}`;
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  },
+
+  async getProviderReport(params: Record<string, string | number>): Promise<ProviderReportResponse> {
+    const query = buildProviderReportQuery(params);
+    const response = await fetch(`${API_BASE}/provider/reports/?${query}`, {
+      headers: getProviderReportAuthHeaders(),
+      cache: 'no-store',
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(formatApiError(data, `Failed to load provider report (${response.status}).`));
+    }
+    return data as ProviderReportResponse;
+  },
+
+  async downloadProviderReport(
+    params: Record<string, string | number>,
+    format: 'csv' | 'pdf',
+  ): Promise<void> {
+    const query = buildProviderReportQuery(params);
+    const response = await fetch(`${API_BASE}/provider/reports/export/${format}/?${query}`, {
+      headers: getProviderReportAuthHeaders(),
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw new Error(formatApiError(data, `Failed to download provider ${format.toUpperCase()} report (${response.status}).`));
+    }
+
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const contentDisposition = response.headers.get('Content-Disposition') || '';
+    const filename = /filename="?([^";]+)"?/i.exec(contentDisposition)?.[1]
+      || `locyfy-provider-report.${format}`;
     const link = document.createElement('a');
     link.href = objectUrl;
     link.download = filename;

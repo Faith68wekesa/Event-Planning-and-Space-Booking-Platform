@@ -3,6 +3,7 @@ import {
   BarChart3,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleDollarSign,
@@ -474,7 +475,7 @@ export function CustomerReportsPage() {
             </div>
           )}
 
-          {summaryNotes.length > 0 && (
+          {category !== 'spending' && summaryNotes.length > 0 && (
             <div className="customer-reports__notice">
               {summaryNotes.map(item => (
                 <p key={item.key}><strong>{item.label}:</strong> {item.value}</p>
@@ -512,35 +513,58 @@ export function CustomerReportsPage() {
           )}
 
           {category === 'spending' && charts && (
-            <div className="customer-reports__charts">
-              {[
-                ['Monthly spending', charts.monthly_spending],
-                ['Yearly spending', charts.yearly_spending],
-                ['Spending by category', charts.category_spending],
-              ].map(([title, chartData]) => (
-                <section className="customer-reports__chart" key={title as string}>
-                  <h2>{title as string}</h2>
-                  {Array.isArray(chartData) && chartData.length > 0 ? (
-                    <div className="customer-reports__bars">
-                      {chartData.map(item => (
-                        <div className="customer-reports__bar-row" key={`${item.period || item.label}-${item.label}`}>
-                          <span title={item.label}>{item.label}</span>
-                          <div className="customer-reports__bar-track">
-                            <div
-                              className="customer-reports__bar-fill"
-                              style={{ width: `${Math.max(2, chartAmount(item.amount) / maxSpending * 100)}%` }}
-                            />
-                          </div>
-                          <strong>KES {item.amount}</strong>
+            <details className="customer-reports__spending-disclosure">
+              <summary>
+                <span className="customer-reports__spending-icon"><BarChart3 size={18} /></span>
+                <span className="customer-reports__spending-title">
+                  <strong>Spending breakdown</strong>
+                  <small>Monthly, yearly and category insights</small>
+                </span>
+                <span className="customer-reports__spending-action">
+                  <span className="customer-reports__disclosure-closed">Show</span>
+                  <span className="customer-reports__disclosure-open">Hide</span>
+                  <ChevronDown size={17} />
+                </span>
+              </summary>
+              <div className="customer-reports__spending-content">
+                <div className="customer-reports__charts">
+                  {[
+                    ['Monthly spending', charts.monthly_spending],
+                    ['Yearly spending', charts.yearly_spending],
+                    ['Spending by category', charts.category_spending],
+                  ].map(([title, chartData]) => (
+                    <section className="customer-reports__chart" key={title as string}>
+                      <h2>{title as string}</h2>
+                      {Array.isArray(chartData) && chartData.length > 0 ? (
+                        <div className="customer-reports__bars">
+                          {chartData.map(item => (
+                            <div className="customer-reports__bar-row" key={`${item.period || item.label}-${item.label}`}>
+                              <span title={item.label}>{item.label}</span>
+                              <div className="customer-reports__bar-track">
+                                <div
+                                  className="customer-reports__bar-fill"
+                                  style={{ width: `${Math.max(2, chartAmount(item.amount) / maxSpending * 100)}%` }}
+                                />
+                              </div>
+                              <strong>KES {item.amount}</strong>
+                            </div>
+                          ))}
                         </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="customer-reports__chart-empty">No spending records for this period.</p>
-                  )}
-                </section>
-              ))}
-            </div>
+                      ) : (
+                        <p className="customer-reports__chart-empty">No spending records for this period.</p>
+                      )}
+                    </section>
+                  ))}
+                </div>
+                {summaryNotes.length > 0 && (
+                  <div className="customer-reports__notice">
+                    {summaryNotes.map(item => (
+                      <p key={item.key}><strong>{item.label}:</strong> {item.value}</p>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </details>
           )}
         </>
       )}

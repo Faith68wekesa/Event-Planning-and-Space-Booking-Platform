@@ -393,6 +393,106 @@
   box-shadow: none;
 }
 
+.customer-reports__spending-disclosure {
+  margin: 0 0 18px;
+  overflow: hidden;
+  border: 1px solid #e7ecef;
+  border-radius: 11px;
+  background: #fff;
+  box-shadow: 0 3px 10px rgb(20 33 61 / 3%);
+}
+
+.customer-reports__spending-disclosure > summary {
+  display: flex;
+  min-height: 68px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.customer-reports__spending-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.customer-reports__spending-disclosure > summary::marker {
+  content: '';
+}
+
+.customer-reports__spending-disclosure > summary:hover {
+  background: #fbfdfd;
+}
+
+.customer-reports__spending-icon {
+  display: inline-grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 9px;
+  background: #eaf7f4;
+  color: #0f8f7a;
+}
+
+.customer-reports__spending-title {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.customer-reports__spending-title strong {
+  color: #14213d;
+  font-size: 13px;
+  font-weight: 720;
+}
+
+.customer-reports__spending-title small {
+  color: #8992a1;
+  font-size: 10px;
+}
+
+.customer-reports__spending-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  color: #667085;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.customer-reports__spending-action svg {
+  color: #0f8f7a;
+  transition: transform 160ms ease;
+}
+
+.customer-reports__spending-disclosure[open] .customer-reports__spending-action svg {
+  transform: rotate(180deg);
+}
+
+.customer-reports__disclosure-open,
+.customer-reports__spending-disclosure[open] .customer-reports__disclosure-closed {
+  display: none;
+}
+
+.customer-reports__spending-disclosure[open] .customer-reports__disclosure-open {
+  display: inline;
+}
+
+.customer-reports__spending-content {
+  padding: 0 16px 15px;
+  border-top: 1px solid #edf1f3;
+}
+
+.customer-reports__spending-content .customer-reports__charts {
+  margin: 14px 0 0;
+}
+
+.customer-reports__spending-content .customer-reports__notice {
+  margin: 12px 0 0;
+}
+
 .customer-reports__charts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

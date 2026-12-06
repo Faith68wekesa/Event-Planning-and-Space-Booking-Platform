@@ -34,13 +34,15 @@ import {
   ImageOff,
   Mail,
   Phone,
-  Menu
+  Menu,
+  FileText
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cleanImageUrl } from '../../utils/imageUtils';
 import { CreateListingPage } from './CreateListingPage';
 import { ProviderAvailabilityDashboard } from './ProviderAvailabilityDashboard';
 import { ProviderAnalyticsSection } from './ProviderAnalyticsSection';
+import { ProviderReportsPage } from './ProviderReportsPage';
 import { showListingDeletedToast } from '../shared/ListingDeletedToast';
 import { realtimeClient } from '../../services/realtime';
 
@@ -80,7 +82,7 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
   onLogout,
 }) => {
   const currentUserAvatarUrl = cleanImageUrl(currentUser?.avatar_url);
-  const [activeTab, setActiveTab] = useState<'overview' | 'listings' | 'spaces' | 'services' | 'availability' | 'analytics' | 'bookings' | 'reviews' | 'messages' | 'profile' | 'settings' | 'create_listing'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'listings' | 'spaces' | 'services' | 'availability' | 'analytics' | 'reports' | 'bookings' | 'reviews' | 'messages' | 'profile' | 'settings' | 'create_listing'>('overview');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [providerSearchQuery, setProviderSearchQuery] = useState('');
@@ -828,6 +830,7 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
       case 'overview': return 'Vendor Overview';
       case 'listings': return 'My Listings';
       case 'analytics': return 'Business Analytics';
+      case 'reports': return 'Provider Reports';
       case 'bookings': return 'Booking Requests';
       case 'messages': return 'Client Messages';
       case 'reviews': return 'Client Reviews';
@@ -842,6 +845,7 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
       case 'overview': return 'Manage your venues and services, track bookings, and grow your business.';
       case 'listings': return 'Manage all your event venues and professional services in one place.';
       case 'analytics': return 'See how your venues and services perform, and compare booking activity across listings.';
+      case 'reports': return 'Review business performance, bookings, earnings, payouts, feedback and availability.';
       case 'bookings': return 'Review incoming customer booking inquiries and confirm schedules.';
       case 'messages': return 'Communicate with clients regarding event bookings and custom packages.';
       case 'reviews': return 'See feedback and star ratings from clients who booked your spaces or services.';
@@ -955,6 +959,15 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
             title="Business Analytics"
           >
             <BarChart3 size={18} /> Analytics
+          </button>
+
+          <button
+            className={`vendor-sidebar-item ${activeTab === 'reports' ? 'active' : ''}`}
+            onClick={() => setActiveTab('reports')}
+            aria-label="Provider Reports"
+            title="Provider Reports"
+          >
+            <FileText size={18} /> Reports
           </button>
 
           {/* Availability */}
@@ -1211,6 +1224,10 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
             listings={providerAnalyticsListings}
             refreshVersion={analyticsRefreshVersion}
           />
+        )}
+
+        {activeTab === 'reports' && (
+          <ProviderReportsPage listings={[...spaces, ...services]} />
         )}
 
         {activeTab === 'availability' && (
