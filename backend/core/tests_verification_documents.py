@@ -181,10 +181,11 @@ class VerificationDocumentAndGatingTests(TestCase):
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertTrue('file' in res.data or 'error' in res.data)
 
-    def test_admin_can_approve_document_and_grant_verified_status(self):
-        """Platform administrator approves document, which activates provider verified status."""
+    def test_admin_can_approve_document_without_automatically_approving_business(self):
+        """Document review and business-account approval are separate decisions."""
         doc = VerificationDocument.objects.create(
             user=self.owner_user,
+            vendor=self.vendor,
             venue_owner=self.venue_owner,
             document_type='BUSINESS_REGISTRATION',
             title='Incorporation',
@@ -201,8 +202,115 @@ class VerificationDocumentAndGatingTests(TestCase):
         self.assertEqual(doc.reviewed_by, self.admin_user)
 
         self.venue_owner.refresh_from_db()
-        self.assertTrue(self.venue_owner.is_verified)
-        self.assertEqual(self.venue_owner.verification_status, 'APPROVED')
+        self.assertFalse(self.venue_owner.is_verified)
+        self.assertEqual(self.venue_owner.verification_status, 'PENDING')
+        self.vendor.refresh_from_db()
+        self.assertFalse(self.vendor.is_verified)
+        self.assertEqual(self.vendor.verification_status, 'PENDING')
+
+        public_client = APIClient()
+        public_vendor_response = public_client.get('/api/vendors/')
+        public_owner_response = public_client.get('/api/venue-owners/')
+        vendor_results = public_vendor_response.data.get('results', public_vendor_response.data)
+        owner_results = public_owner_response.data.get('results', public_owner_response.data)
+        self.assertNotIn(self.vendor.id, [item['id'] for item in vendor_results])
+        self.assertNotIn(self.venue_owner.id, [item['id'] for item in owner_results])
+
+    def test_business_approval_requires_a_valid_approved_document(self):
+        self.client.force_authenticate(user=self.admin_user)
+        profiles = [
+            (self.vendor, 'vendor', f'/api/vendors/{self.vendor.id}/set_verification/'),
+            (self.venue_owner, 'venue_owner', f'/api/venue-owners/{self.venue_owner.id}/set_verification/'),
+        ]
+
+        for profile, profile_field, approval_url in profiles:
+            response = self.client.post(
+                approval_url,
+                {'verification_status': 'APPROVED'},
+                format='json',
+            )
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+            profile.refresh_from_db()
+            self.assertEqual(profile.verification_status, 'PENDING')
+            self.assertFalse(profile.is_verified)
+
+            if profile_field == 'vendor':
+                profile_url = f'/api/vendors/{profile.id}/'
+                create_url = '/api/vendors/'
+                create_data = {
+                    'business_name': 'Directly Approved Vendor',
+                    'vendor_type': 'Catering',
+                    'description': 'A vendor account.',
+                    'location': 'Nairobi',
+                    'verification_status': 'APPROVED',
+                    'is_verified': True,
+                }
+            else:
+                profile_url = f'/api/venue-owners/{profile.id}/'
+                create_url = '/api/venue-owners/'
+                create_data = {
+                    'business_name': 'Directly Approved Venue Owner',
+                    'verification_status': 'APPROVED',
+                    'is_verified': True,
+                }
+
+            create_response = self.client.post(create_url, create_data, format='json')
+            self.assertEqual(create_response.status_code, status.HTTP_400_BAD_REQUEST)
+
+            patch_response = self.client.patch(
+                profile_url,
+                {'verification_status': 'APPROVED', 'is_verified': True},
+                format='json',
+            )
+            self.assertEqual(patch_response.status_code, status.HTTP_400_BAD_REQUEST)
+
+            toggle_response = self.client.post(
+                f'/api/vendors/{profile.id}/toggle_verify/'
+                if profile_field == 'vendor'
+                else f'/api/venue-owners/{profile.id}/toggle_verify/',
+                format='json',
+            )
+            self.assertEqual(toggle_response.status_code, status.HTTP_400_BAD_REQUEST)
+
+            VerificationDocument.objects.create(
+                user=profile.user,
+                document_type='BUSINESS_REGISTRATION',
+                file=SimpleUploadedFile(
+                    f'{profile_field}_expired.pdf',
+                    b'%PDF expired document',
+                    content_type='application/pdf',
+                ),
+                status='APPROVED',
+                expiry_date=datetime.date.today() - datetime.timedelta(days=1),
+                **{profile_field: profile},
+            )
+            expired_document_response = self.client.post(
+                approval_url,
+                {'verification_status': 'APPROVED'},
+                format='json',
+            )
+            self.assertEqual(expired_document_response.status_code, status.HTTP_400_BAD_REQUEST)
+
+            VerificationDocument.objects.create(
+                user=profile.user,
+                document_type='BUSINESS_REGISTRATION',
+                file=SimpleUploadedFile(
+                    f'{profile_field}_valid.pdf',
+                    b'%PDF valid document',
+                    content_type='application/pdf',
+                ),
+                status='APPROVED',
+                **{profile_field: profile},
+            )
+            valid_document_response = self.client.post(
+                approval_url,
+                {'verification_status': 'APPROVED'},
+                format='json',
+            )
+            self.assertEqual(valid_document_response.status_code, status.HTTP_200_OK)
+            profile.refresh_from_db()
+            self.assertTrue(profile.is_verified)
+            self.assertEqual(profile.verification_status, 'APPROVED')
 
     def test_admin_can_reject_document_with_reason(self):
         """Administrator rejects document with feedback reason; provider can view reason."""

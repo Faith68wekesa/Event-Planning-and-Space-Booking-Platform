@@ -34,15 +34,14 @@ import {
   ImageOff,
   Mail,
   Phone,
-  Menu,
-  FileText
+  Menu
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { cleanImageUrl } from '../../utils/imageUtils';
 import { CreateListingPage } from './CreateListingPage';
+import { ProviderVerificationDocuments } from './ProviderVerificationDocuments';
 import { ProviderAvailabilityDashboard } from './ProviderAvailabilityDashboard';
 import { ProviderAnalyticsSection } from './ProviderAnalyticsSection';
-import { ProviderVerificationDocuments } from './ProviderVerificationDocuments';
 import { showListingDeletedToast } from '../shared/ListingDeletedToast';
 import { realtimeClient } from '../../services/realtime';
 
@@ -82,7 +81,7 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
   onLogout,
 }) => {
   const currentUserAvatarUrl = cleanImageUrl(currentUser?.avatar_url);
-  const [activeTab, setActiveTab] = useState<'overview' | 'documents' | 'listings' | 'spaces' | 'services' | 'availability' | 'analytics' | 'bookings' | 'reviews' | 'messages' | 'profile' | 'settings' | 'create_listing'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'listings' | 'spaces' | 'services' | 'availability' | 'analytics' | 'bookings' | 'reviews' | 'messages' | 'profile' | 'settings' | 'create_listing'>('overview');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [providerSearchQuery, setProviderSearchQuery] = useState('');
@@ -831,7 +830,6 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
       case 'listings': return 'My Listings';
       case 'analytics': return 'Business Analytics';
       case 'bookings': return 'Booking Requests';
-      case 'documents': return 'Verification Documents';
       case 'messages': return 'Client Messages';
       case 'reviews': return 'Client Reviews';
       case 'profile': return 'Vendor Profile';
@@ -846,7 +844,6 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
       case 'listings': return 'Manage all your event venues and professional services in one place.';
       case 'analytics': return 'See how your venues and services perform, and compare booking activity across listings.';
       case 'bookings': return 'Review incoming customer booking inquiries and confirm schedules.';
-      case 'documents': return 'Upload business verification documents and track administrator review.';
       case 'messages': return 'Communicate with clients regarding event bookings and custom packages.';
       case 'reviews': return 'See feedback and star ratings from clients who booked your spaces or services.';
       case 'profile': return 'Update your public vendor branding, logo, contact details, and location.';
@@ -926,15 +923,6 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
             title="Overview"
           >
             <LayoutDashboard size={18} /> Overview
-          </button>
-
-          <button
-            className={`vendor-sidebar-item ${activeTab === 'documents' ? 'active' : ''}`}
-            onClick={() => setActiveTab('documents')}
-            aria-label="Verification Documents"
-            title="Verification Documents"
-          >
-            <FileText size={18} /> Verification Documents
           </button>
 
           {/* My Listings */}
@@ -1213,12 +1201,6 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
               Your business account must be approved by an administrator before you can create a listing.
             </p>
             <button className="btn-primary-light" onClick={() => setActiveTab('overview')}>Back to Dashboard</button>
-          </div>
-        )}
-
-        {activeTab === 'documents' && (
-          <div style={{ maxWidth: '900px', margin: '24px auto', width: '100%' }}>
-            <ProviderVerificationDocuments currentUserId={currentUser?.id} />
           </div>
         )}
 
@@ -2602,6 +2584,10 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
                 Save Vendor Profile
               </button>
             </form>
+
+            <div style={{ marginTop: '24px' }}>
+              <ProviderVerificationDocuments currentUserId={currentUser?.id} />
+            </div>
           </div>
         )}
 

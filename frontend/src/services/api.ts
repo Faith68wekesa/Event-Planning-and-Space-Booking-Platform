@@ -585,18 +585,17 @@ export const ApiService = {
     return false;
   },
 
-  async setVendorVerificationStatus(id: number, status: 'APPROVED' | 'REJECTED' | 'PENDING'): Promise<Vendor | null> {
-    try {
-      const res = await fetch(`${API_BASE}/vendors/${id}/set_verification/`, {
-        method: 'POST',
-        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ verification_status: status, admin_user_id: currentUserId }),
-      });
-      if (res.ok) return await res.json();
-    } catch (e) {
-      console.error("Failed to set vendor verification status", e);
+  async setVendorVerificationStatus(id: number, status: 'APPROVED' | 'REJECTED' | 'PENDING'): Promise<Vendor> {
+    const res = await fetch(`${API_BASE}/vendors/${id}/set_verification/`, {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ verification_status: status, admin_user_id: currentUserId }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      throw new Error(formatApiError(data, 'Failed to set vendor verification status.'));
     }
-    return null;
+    return data as Vendor;
   },
 
   async updateVendor(id: number, vendorData: Partial<Vendor>): Promise<Vendor> {
@@ -644,18 +643,17 @@ export const ApiService = {
     return false;
   },
 
-  async setVenueOwnerVerificationStatus(id: number, status: 'APPROVED' | 'REJECTED' | 'PENDING'): Promise<VenueOwner | null> {
-    try {
-      const res = await fetch(`${API_BASE}/venue-owners/${id}/set_verification/`, {
-        method: 'POST',
-        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ verification_status: status, admin_user_id: currentUserId }),
-      });
-      if (res.ok) return await res.json();
-    } catch (e) {
-      console.error("Failed to set venue owner verification status", e);
+  async setVenueOwnerVerificationStatus(id: number, status: 'APPROVED' | 'REJECTED' | 'PENDING'): Promise<VenueOwner> {
+    const res = await fetch(`${API_BASE}/venue-owners/${id}/set_verification/`, {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ verification_status: status, admin_user_id: currentUserId }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      throw new Error(formatApiError(data, 'Failed to set venue-owner verification status.'));
     }
-    return null;
+    return data as VenueOwner;
   },
 
   async updateVenueOwner(id: number, ownerData: Partial<VenueOwner>): Promise<VenueOwner> {

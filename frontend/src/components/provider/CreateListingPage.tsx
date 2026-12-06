@@ -13,7 +13,6 @@ import toast from 'react-hot-toast';
 import { ApiService } from '../../services/api';
 import type { Venue } from '../../types';
 import { cleanImageUrl } from '../../utils/imageUtils';
-import { ProviderVerificationDocuments } from './ProviderVerificationDocuments';
 
 interface PortfolioDraft {
   id?: number;
@@ -1175,7 +1174,6 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
         </div>
         )}
 
-        <ProviderVerificationDocuments currentUserId={currentUserId} />
       </div>
     </div>
   );

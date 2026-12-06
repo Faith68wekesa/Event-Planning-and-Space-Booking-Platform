@@ -102,7 +102,7 @@ export const ProviderVerificationDocuments: React.FC<ProviderVerificationDocumen
         <div>
           <h2 id="provider-documents-heading" className="listing-card-title">Verification Documents</h2>
           <p className="listing-card-subtitle">
-            Upload business documents for administrator review. Files are private and linked to your provider account.
+            Submit business documents with your business profile. At least one valid document must be approved before your business account can be approved. Files are private and linked to your provider account.
           </p>
         </div>
       </div>
