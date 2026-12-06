@@ -3,10 +3,15 @@ import {
   Wrench,
   Building2,
   ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Info,
   ImagePlus,
+  Lightbulb,
+  Send,
+  Sparkles,
   Trash2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -617,14 +622,29 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
     <div className="create-listing-page-container">
       {/* Top Breadcrumb & Switcher Bar */}
       <div className="create-listing-header-row">
-        <div>
+        <div className={activeMode === 'service' ? 'universal-service-page-heading' : undefined}>
           <button onClick={onBack} className="btn-back-link">
             <ArrowLeft size={16} /> Back to My Listings
           </button>
-          <h1 className="create-listing-main-title">Create a New Listing</h1>
-          <p className="create-listing-main-subtitle">
-            Describe what you offer — add the details that fit your listing.
-          </p>
+          <div className="universal-service-page-title-row">
+            {activeMode === 'service' && (
+              <div className="universal-service-page-icon" aria-hidden="true">
+                <Wrench size={34} />
+              </div>
+            )}
+            <div>
+              <h1 className="create-listing-main-title">
+                {activeMode === 'service'
+                  ? editingListing ? 'Edit a Service' : 'Add a Service'
+                  : 'Create a New Listing'}
+              </h1>
+              <p className="create-listing-main-subtitle">
+                {activeMode === 'service'
+                  ? 'Tell customers about your service and what makes it special.'
+                  : 'Describe what you offer — add the details that fit your listing.'}
+              </p>
+            </div>
+          </div>
         </div>
 
         {/* Switcher buttons matching screenshot */}
@@ -649,23 +669,17 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
       </div>
 
       {/* Display Single Dedicated Form Card depending on selected mode (Service vs Venue) */}
-      <div className="create-listing-single-container" style={{ maxWidth: '820px', width: '100%' }}>
+      <div
+        className="create-listing-single-container"
+        style={{ maxWidth: activeMode === 'service' ? '1200px' : '820px', width: '100%' }}
+      >
         
         {/* ================= ADD A SERVICE ================= */}
         {activeMode === 'service' && (
           <div className="listing-form-card featured-card universal-service-form">
-            <div className="listing-card-header">
-              <div className="listing-card-icon-bubble mint">
-                <Wrench size={22} />
-              </div>
-              <div>
-                <h2 className="listing-card-title">{editingListing ? 'Edit Service Listing' : 'Add a Service'}</h2>
-                <p className="listing-card-subtitle">
-                  Tell customers what service you provide and what to expect.
-                </p>
-              </div>
-            </div>
             <form onSubmit={handleServiceSubmit} className="listing-form-body universal-service-form-body">
+              <div className="universal-service-content-grid">
+                <div className="universal-service-main-column">
               <section className="universal-service-section">
                 <div className="universal-service-section-heading">
                   <span>1</span>
@@ -917,39 +931,51 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
                   <span>5</span>
                   <h3>Images &amp; Portfolio</h3>
                 </div>
-                <div className="listing-field-group">
-                  <label className="listing-field-label" htmlFor="service-cover-url">Service Cover Image <span className="universal-service-optional">(Optional)</span></label>
-                  <div className="universal-service-image-row">
-                    <input
-                      id="service-cover-url"
-                      type="url"
-                      className="listing-input"
-                      placeholder="Paste an image URL or upload a file"
-                      value={serviceCoverUrl}
-                      onChange={(event) => setServiceCoverUrl(event.target.value)}
-                    />
-                    <label className="universal-service-upload-button">
-                      Upload Image
+                <div className="universal-service-image-cards">
+                  <div className="universal-service-image-card">
+                    <div className="universal-service-image-card-heading">
+                      <div className="universal-service-image-card-icon"><ImagePlus size={27} /></div>
+                      <div>
+                        <h4>Service Cover Image</h4>
+                        <p>Show customers what your service looks like.</p>
+                      </div>
+                    </div>
+                    {serviceCoverUrl && (
+                      <img className="universal-service-cover-preview" src={cleanImageUrl(serviceCoverUrl)} alt="Service cover preview" />
+                    )}
+                    <div className="universal-service-image-row">
                       <input
-                        type="file"
-                        accept="image/*"
-                        hidden
-                        onChange={async (event) => {
-                          const file = event.target.files?.[0];
-                          if (!file) return;
-                          const url = await ApiService.uploadImage(file);
-                          if (url) {
-                            setServiceCoverUrl(url);
-                            toast.success('Service image uploaded successfully!');
-                          } else {
-                            toast.error('Failed to upload image.');
-                          }
-                        }}
+                        id="service-cover-url"
+                        type="url"
+                        className="listing-input"
+                        aria-label="Service cover image URL"
+                        placeholder="Paste an image URL (optional)"
+                        value={serviceCoverUrl}
+                        onChange={(event) => setServiceCoverUrl(event.target.value)}
                       />
-                    </label>
+                      <label className="universal-service-upload-button">
+                        Upload Image
+                        <input
+                          type="file"
+                          accept="image/*"
+                          hidden
+                          onChange={async (event) => {
+                            const file = event.target.files?.[0];
+                            if (!file) return;
+                            const url = await ApiService.uploadImage(file);
+                            if (url) {
+                              setServiceCoverUrl(url);
+                              toast.success('Service image uploaded successfully!');
+                            } else {
+                              toast.error('Failed to upload image.');
+                            }
+                          }}
+                        />
+                      </label>
+                    </div>
                   </div>
+                  <div className="universal-service-portfolio-card">{portfolioSection}</div>
                 </div>
-                {portfolioSection}
               </section>
 
               <ListingVerificationDocuments
@@ -957,15 +983,44 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
                 onChange={setServiceVerificationDocuments}
                 disabled={isSubmitting}
               />
-
-            {/* Action buttons */}
-            <div className="listing-card-actions">
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="btn-listing-submit"
-              >
+              </div>
+              <aside className="universal-service-tips" aria-label="Service listing tips">
+                <div className="universal-service-tips-heading">
+                  <Lightbulb size={24} />
+                  <h3>Quick Tips</h3>
+                </div>
+                <ul className="universal-service-tips-list">
+                  <li><CheckCircle2 size={19} />Write a clear and attractive description.</li>
+                  <li><CheckCircle2 size={19} />Explain your pricing in your own way.</li>
+                  <li><CheckCircle2 size={19} />Add high-quality photos of your work.</li>
+                  <li><CheckCircle2 size={19} />Highlight what makes your service unique.</li>
+                </ul>
+                <div className="universal-service-popular">
+                  <h4>Popular Services</h4>
+                  <div className="universal-service-chips">
+                    {['Catering', 'Photography', 'Baking', 'Makeup', 'Decoration', 'Entertainment', 'And more...'].map(service => (
+                      <span key={service}>{service}</span>
+                    ))}
+                  </div>
+                </div>
+                <div className="universal-service-tips-art" aria-hidden="true">
+                  <Sparkles size={21} />
+                  <div className="universal-service-tips-art-icon"><Wrench size={46} /></div>
+                  <span>Showcase your work</span>
+                </div>
+              </aside>
+            </div>
+            <div className="universal-service-submit-bar">
+              <div className="universal-service-submit-note">
+                <CheckCircle2 size={25} />
+                <span>{editingListing
+                  ? 'Your service changes will be reviewed before they go live on LOCYFY.'
+                  : 'Your service will be reviewed before it goes live on LOCYFY.'}</span>
+              </div>
+              <button type="submit" disabled={isSubmitting} className="btn-listing-submit">
+                <Send size={17} />
                 {isSubmitting ? (editingListing ? 'Saving...' : 'Submitting...') : (editingListing ? 'Save Changes' : 'Submit for Review')}
+                <ArrowRight size={17} />
               </button>
             </div>
           </form>
