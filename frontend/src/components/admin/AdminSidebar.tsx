@@ -6,6 +6,7 @@ import {
   UserCheck,
   Star,
   BarChart3,
+  FileText,
   DollarSign,
   LogOut,
   ShieldCheck,
@@ -23,6 +24,7 @@ export type AdminMenuItemId =
   | 'verifications'
   | 'reviews'
   | 'analytics'
+  | 'reports'
   | 'commissions'
   | 'settings'
   | 'profile';
@@ -69,6 +71,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       },
       { id: 'reviews', label: 'Reviews', icon: Star },
       { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+      { id: 'reports', label: 'Reports', icon: FileText },
       { id: 'commissions', label: 'Commissions', icon: DollarSign },
       { id: 'profile', label: 'My Profile', icon: UserIcon },
     ];

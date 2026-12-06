@@ -20,6 +20,7 @@ from .views import (
     mpesa_b2c_result, mpesa_b2c_timeout, mpesa_retry_payout,
     mpesa_simulate_payment,
 )
+from .admin_reports import AdminReportExportView, AdminReportsView
 
 router = DefaultRouter()
 router.register(r'users', UserViewSet, basename='user')
@@ -56,6 +57,8 @@ urlpatterns = [
     path('analytics/vendor/<int:vendor_id>/export-csv/', export_vendor_analytics_csv, name='vendor-analytics-export-csv'),
     path('analytics/venue-owner/<int:owner_id>/', venue_owner_analytics, name='venue-owner-analytics'),
     path('analytics/venue-owner/<int:owner_id>/export-csv/', export_venue_owner_analytics_csv, name='venue-owner-analytics-export-csv'),
+    path('admin/reports/', AdminReportsView.as_view(), name='admin-reports'),
+    path('admin/reports/export/<str:export_format>/', AdminReportExportView.as_view(), name='admin-reports-export'),
 
     # --- NEW: M-Pesa Daraja endpoints ---
     path('mpesa/simulate/', mpesa_simulate_payment, name='mpesa-simulate'),

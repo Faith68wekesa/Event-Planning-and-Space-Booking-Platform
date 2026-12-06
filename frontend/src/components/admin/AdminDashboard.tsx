@@ -11,6 +11,7 @@ import {
 import { ApiService } from '../../services/api';
 import { toast } from 'react-hot-toast';
 import { AdminSidebar } from './AdminSidebar';
+import { AdminReportsPage } from './AdminReportsPage';
 import { NotificationBell } from '../shared/NotificationBell';
 import type { AdminMenuItemId } from './AdminSidebar';
 import { showListingDeletedToast } from '../shared/ListingDeletedToast';
@@ -55,7 +56,7 @@ interface UnifiedAccount {
   rawItem: Vendor | VenueOwner;
 }
 
-type AdminTab = 'overview' | 'users' | 'commissions' | 'venues' | 'verifications' | 'reviews' | 'analytics' | 'settings' | 'profile';
+type AdminTab = 'overview' | 'users' | 'commissions' | 'venues' | 'verifications' | 'reviews' | 'analytics' | 'reports' | 'settings' | 'profile';
 
 const LEGACY_SERVICE_CATEGORIES = new Set([
   'PHOTOGRAPHY',
@@ -406,7 +407,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const handleOpenNotification = (notification: NotificationItem) => {
     const adminTabs: AdminTab[] = [
       'overview', 'users', 'venues', 'verifications',
-      'reviews', 'analytics', 'commissions', 'settings', 'profile',
+      'reviews', 'analytics', 'reports', 'commissions', 'settings', 'profile',
     ];
     if (notification.target_tab && adminTabs.includes(notification.target_tab as AdminTab)) {
       setActiveTab(notification.target_tab as AdminTab);
@@ -2792,6 +2793,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             </div>
           )}
+
+          {activeTab === 'reports' && <AdminReportsPage />}
 
           {/* TAB 8: PLATFORM SETTINGS */}
           {activeTab === 'settings' && (

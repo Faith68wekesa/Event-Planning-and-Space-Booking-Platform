@@ -18,3 +18,19 @@ class IsAuthenticatedCustomer(BasePermission):
             user.is_authenticated
             and user.role == 'CUSTOMER'
         )
+
+
+class IsPlatformAdmin(BasePermission):
+    message = "Access denied: platform administrator privileges required."
+
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(
+            user
+            and user.is_authenticated
+            and (
+                getattr(user, 'role', '') == 'ADMIN'
+                or getattr(user, 'is_staff', False)
+                or getattr(user, 'is_superuser', False)
+            )
+        )

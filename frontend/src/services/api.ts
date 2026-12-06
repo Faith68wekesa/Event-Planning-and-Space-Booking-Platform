@@ -4,6 +4,7 @@ import type {
   ReminderPreference, VerificationDocument, UserInteractionEvent, AdminAnalyticsData,
   VendorAnalyticsData, VenueOwnerAnalyticsData
 } from '../types';
+import type { AdminReportResponse } from '../types/adminReports';
 import { API_BASE_URL } from './apiBase';
 
 const API_BASE = `${API_BASE_URL}/api`;
@@ -127,6 +128,18 @@ const getAuthHeaders = (extraHeaders: Record<string, string> = {}): Record<strin
   }
 
   return headers;
+};
+
+const getAdminReportAuthHeaders = (): Record<string, string> => {
+  const headers = getAuthHeaders();
+  delete headers['X-User-Id'];
+  return headers;
+};
+
+const buildAdminReportQuery = (params: Record<string, string | number>): string => {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => query.set(key, String(value)));
+  return query.toString();
 };
 
 const getInteractionAuthHeaders = (
@@ -1591,6 +1604,47 @@ export const ApiService = {
       console.error('Failed to fetch admin analytics', e);
     }
     return null;
+  },
+
+  async getAdminReport(params: Record<string, string | number>): Promise<AdminReportResponse> {
+    const query = buildAdminReportQuery(params);
+    const response = await fetch(`${API_BASE}/admin/reports/?${query}`, {
+      headers: getAdminReportAuthHeaders(),
+      cache: 'no-store',
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(formatApiError(data, `Failed to load report (${response.status}).`));
+    }
+    return data as AdminReportResponse;
+  },
+
+  async downloadAdminReport(
+    params: Record<string, string | number>,
+    format: 'csv' | 'pdf',
+  ): Promise<void> {
+    const query = buildAdminReportQuery(params);
+    const response = await fetch(`${API_BASE}/admin/reports/export/${format}/?${query}`, {
+      headers: getAdminReportAuthHeaders(),
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw new Error(formatApiError(data, `Failed to download ${format.toUpperCase()} report (${response.status}).`));
+    }
+
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const contentDisposition = response.headers.get('Content-Disposition') || '';
+    const filename = /filename="?([^";]+)"?/i.exec(contentDisposition)?.[1]
+      || `locyfy-report.${format}`;
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   },
 
   getAdminAnalyticsExportUrl(params: { preset?: string; start_date?: string; end_date?: string } = {}): string {
