@@ -582,7 +582,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         <div>
                           <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block' }}>Starting Rate / Event</span>
                           <span style={{ color: '#0F8F7A', fontWeight: 800, fontSize: '1.15rem' }}>
-                            KES {Number(service.price_per_day || 0).toLocaleString()}
+                            {Number(service.price_per_day) > 0
+                              ? `KES ${Number(service.price_per_day).toLocaleString()}`
+                              : 'Quote on request'}
                           </span>
                         </div>
 

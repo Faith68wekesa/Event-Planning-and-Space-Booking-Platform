@@ -53,6 +53,7 @@ export const VenueModal: React.FC<VenueModalProps> = ({
     .filter(image => Boolean(image.safeUrl));
   const visiblePortfolioImages = portfolioImages.slice(0, 5);
   const hasGuestCapacity = Number(venue.capacity) > 0;
+  const serviceNeedsQuote = isServiceListing(venue) && Number(venue.price_per_day) <= 0;
   const today = new Date();
   const minimumEventDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
@@ -93,6 +94,18 @@ export const VenueModal: React.FC<VenueModalProps> = ({
     message: string;
     statusType: 'AVAILABLE' | 'UNAVAILABLE' | 'BOOKED' | 'CAPACITY_NEEDED' | 'UNKNOWN';
   } | null>(null);
+
+  const handleBookingAction = () => {
+    if (serviceNeedsQuote) {
+      if (!currentUser) {
+        toast.error('Please sign in to request a quote.');
+        return;
+      }
+      setShowMessageModal(true);
+      return;
+    }
+    onBook(venue, checkDate);
+  };
 
   useEffect(() => {
     setCheckDate(availabilityDate);
@@ -172,11 +185,12 @@ export const VenueModal: React.FC<VenueModalProps> = ({
     ? serviceMaxGuests
     : `${serviceMaxGuests} Guests`;
   const serviceFacts = [
-    { label: 'Event Types', value: serviceDetails?.eventTypes || 'Not specified' },
-    { label: 'Duration', value: serviceDetails?.duration || 'Not specified' },
-    { label: 'Max Guests', value: serviceMaxGuestsDisplay },
-    { label: 'Availability', value: serviceDetails?.availability || 'Not specified' },
-    { label: 'Pricing', value: serviceDetails?.pricing || 'Not specified' },
+    { label: 'Service Coverage', value: serviceDetails?.coverage || venue.location },
+    { label: 'Max Guests / Customers', value: serviceMaxGuestsDisplay },
+    { label: 'Availability', value: serviceDetails?.availability || 'Ask provider' },
+    ...(serviceDetails?.eventTypes ? [{ label: 'Event Types', value: serviceDetails.eventTypes }] : []),
+    ...(serviceDetails?.duration ? [{ label: 'Duration', value: serviceDetails.duration }] : []),
+    ...(serviceDetails?.pricing ? [{ label: 'Pricing Basis', value: serviceDetails.pricing }] : []),
   ];
   const serviceInclusions = splitServiceList(serviceDetails?.inclusions || '');
   const serviceEquipment = splitServiceList(serviceDetails?.equipment || '');
@@ -296,7 +310,9 @@ export const VenueModal: React.FC<VenueModalProps> = ({
             <div className="listing-detail-price" style={{ textAlign: 'right' }}>
               <span style={{ fontSize: '0.8rem', color: '#64748b' }}>{isService ? 'Service Rate' : 'Rental Rate'}</span>
               <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#059669' }}>
-                KES {venue.price_per_day.toLocaleString()} <span style={{ fontSize: '0.9rem', color: '#64748b', fontWeight: 400 }}>{isService ? '/ event' : '/ day'}</span>
+                {isService && Number(venue.price_per_day) <= 0
+                  ? 'Quote on request'
+                  : <>KES {venue.price_per_day.toLocaleString()} <span style={{ fontSize: '0.9rem', color: '#64748b', fontWeight: 400 }}>{isService ? '/ event' : '/ day'}</span></>}
               </div>
             </div>
           </div>
@@ -365,28 +381,42 @@ export const VenueModal: React.FC<VenueModalProps> = ({
                 ))}
               </div>
 
-              <section className="listing-detail-service-inclusions" aria-labelledby="service-inclusions-title">
-                <h3 id="service-inclusions-title">What's Included</h3>
-                {serviceInclusions.length > 0 ? (
+              {serviceDetails.pricingDetails && (
+                <section className="listing-detail-service-about" aria-labelledby="service-pricing-details-title">
+                  <h3 id="service-pricing-details-title">Pricing Details</h3>
+                  <p style={{ whiteSpace: 'pre-wrap' }}>{serviceDetails.pricingDetails}</p>
+                </section>
+              )}
+
+              {serviceDetails.additionalInformation && (
+                <section className="listing-detail-service-about" aria-labelledby="service-additional-info-title">
+                  <h3 id="service-additional-info-title">Additional Information / Special Notes</h3>
+                  <p style={{ whiteSpace: 'pre-wrap' }}>{serviceDetails.additionalInformation}</p>
+                </section>
+              )}
+
+              {(serviceInclusions.length > 0 || serviceEquipment.length > 0) && (
+                <section className="listing-detail-service-inclusions" aria-labelledby="service-inclusions-title">
+                  <h3 id="service-inclusions-title">Service Information</h3>
+                  {serviceInclusions.length > 0 && (
                   <ul>
                     {serviceInclusions.map((item, index) => (
                       <li key={`${item}-${index}`}><CheckCircle2 size={16} />{item}</li>
                     ))}
                   </ul>
-                ) : (
-                  <p>Package details have not been provided yet.</p>
-                )}
-                {serviceEquipment.length > 0 && (
-                  <div className="listing-detail-service-equipment">
-                    <h4>Equipment &amp; capabilities</h4>
-                    <ul>
-                      {serviceEquipment.map((item, index) => (
-                        <li key={`${item}-${index}`}><CheckCircle2 size={16} />{item}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </section>
+                  )}
+                  {serviceEquipment.length > 0 && (
+                    <div className="listing-detail-service-equipment">
+                      <h4>Previously listed capabilities</h4>
+                      <ul>
+                        {serviceEquipment.map((item, index) => (
+                          <li key={`${item}-${index}`}><CheckCircle2 size={16} />{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </section>
+              )}
             </section>
           ) : !isService ? (
             <section className="listing-detail-service" aria-label="Venue information">
@@ -537,7 +567,7 @@ export const VenueModal: React.FC<VenueModalProps> = ({
                 {availabilityResult.available && (
                   <button
                     type="button"
-                    onClick={() => onBook(venue, checkDate)}
+                    onClick={handleBookingAction}
                     style={{
                       padding: '6px 14px',
                       borderRadius: '6px',
@@ -549,7 +579,7 @@ export const VenueModal: React.FC<VenueModalProps> = ({
                       cursor: 'pointer'
                     }}
                   >
-                    Book Now
+                    {serviceNeedsQuote ? 'Request a Quote' : 'Book Now'}
                   </button>
                 )}
               </div>
@@ -708,10 +738,11 @@ export const VenueModal: React.FC<VenueModalProps> = ({
             {venue.approval_status === 'APPROVED' && venue.is_available && hasGuestCapacity ? (
               <button
                 className="btn-primary"
-                onClick={() => onBook(venue, checkDate)}
+                onClick={handleBookingAction}
                 style={{ padding: '10px 22px', fontSize: '0.95rem' }}
               >
-                <Calendar size={18} /> Send Booking Request <ArrowRight size={18} />
+                {serviceNeedsQuote ? <MessageCircle size={18} /> : <Calendar size={18} />}
+                {serviceNeedsQuote ? 'Request a Quote' : 'Send Booking Request'} <ArrowRight size={18} />
               </button>
             ) : (
               <button

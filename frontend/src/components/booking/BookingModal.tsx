@@ -66,6 +66,10 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const bookingEventType = eventType === 'Other' ? customEventType.trim() : eventType;
+    if (isServiceListing && defaultPrice <= 0) {
+      toast.error('Please request a quote from the provider before booking this service.');
+      return;
+    }
     if (!bookingEventType) {
       toast.error('Please enter the event type.');
       return;

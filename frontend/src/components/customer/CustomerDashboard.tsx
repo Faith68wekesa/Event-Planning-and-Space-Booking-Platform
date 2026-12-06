@@ -2091,7 +2091,9 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                                   color: '#0F8F7A',
                                   margin: '0 0 12px',
                                 }}>
-                                  Starting at KES {Number(service.price_per_day || 0).toLocaleString()}
+                                  {Number(service.price_per_day) > 0
+                                    ? `Starting at KES ${Number(service.price_per_day).toLocaleString()}`
+                                    : 'Quote on request'}
                                 </p>
 
                                 <button

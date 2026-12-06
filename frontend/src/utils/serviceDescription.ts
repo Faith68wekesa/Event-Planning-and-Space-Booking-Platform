@@ -1,4 +1,14 @@
-type ServiceDescriptionField = 'inclusions' | 'eventTypes' | 'equipment' | 'pricing' | 'duration' | 'maxGuests' | 'availability';
+type ServiceDescriptionField =
+  | 'inclusions'
+  | 'eventTypes'
+  | 'equipment'
+  | 'pricing'
+  | 'pricingDetails'
+  | 'coverage'
+  | 'duration'
+  | 'maxGuests'
+  | 'availability'
+  | 'additionalInformation';
 
 export interface ParsedServiceDescription {
   about: string;
@@ -6,9 +16,12 @@ export interface ParsedServiceDescription {
   eventTypes: string;
   equipment: string;
   pricing: string;
+  pricingDetails: string;
+  coverage: string;
   duration: string;
   maxGuests: string;
   availability: string;
+  additionalInformation: string;
 }
 
 const SERVICE_DESCRIPTION_MARKERS: { key: ServiceDescriptionField; pattern: RegExp }[] = [
@@ -16,9 +29,12 @@ const SERVICE_DESCRIPTION_MARKERS: { key: ServiceDescriptionField; pattern: RegE
   { key: 'eventTypes', pattern: /(?:Supported Event Types|Event Types Supported)\s*:/i },
   { key: 'equipment', pattern: /Special Equipment\s*(?:&|and)\s*Capabilities\s*:/i },
   { key: 'pricing', pattern: /Pricing Basis\s*:/i },
+  { key: 'pricingDetails', pattern: /Pricing Details\s*:/i },
+  { key: 'coverage', pattern: /Service Coverage\s*:/i },
   { key: 'duration', pattern: /Duration\s*:/i },
   { key: 'maxGuests', pattern: /Max(?:imum)? Guests Supported\s*:/i },
   { key: 'availability', pattern: /Availability\s*:/i },
+  { key: 'additionalInformation', pattern: /Additional Information(?:\s*\/\s*Special Notes)?\s*:/i },
 ];
 
 export const parseServiceDescription = (description: string): ParsedServiceDescription => {
@@ -28,9 +44,12 @@ export const parseServiceDescription = (description: string): ParsedServiceDescr
     eventTypes: '',
     equipment: '',
     pricing: '',
+    pricingDetails: '',
+    coverage: '',
     duration: '',
     maxGuests: '',
     availability: '',
+    additionalInformation: '',
   };
   const markers = SERVICE_DESCRIPTION_MARKERS.flatMap(({ key, pattern }) => {
     const match = pattern.exec(description);

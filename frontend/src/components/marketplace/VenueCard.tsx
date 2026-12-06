@@ -183,7 +183,9 @@ export const VenueCard: React.FC<VenueCardProps> = ({
           <div>
             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block' }}>{isService ? 'Starting Rate / Event' : 'Rate / Day'}</span>
             <span style={{ fontSize: '1.25rem', fontWeight: 800, color: '#059669' }}>
-              KES {venue.price_per_day.toLocaleString()}
+              {isService && Number(venue.price_per_day) <= 0
+                ? 'Quote on request'
+                : `KES ${venue.price_per_day.toLocaleString()}`}
             </span>
           </div>
 

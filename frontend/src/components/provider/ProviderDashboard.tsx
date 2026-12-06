@@ -1449,8 +1449,9 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.85rem' }}>
                               <span style={{ fontWeight: 800, color: '#0d8a73' }}>
-                                KES {Number(item.price_per_day).toLocaleString()}
-                                {item.itemKind === 'VENUE' ? '/day' : ''}
+                                {item.itemKind !== 'VENUE' && Number(item.price_per_day) <= 0
+                                  ? 'Quote on request'
+                                  : `KES ${Number(item.price_per_day).toLocaleString()}${item.itemKind === 'VENUE' ? '/day' : ''}`}
                               </span>
                               <span style={{ color: Number(item.capacity) > 0 ? '#64748b' : '#b45309', fontSize: '0.78rem' }}>
                                 Max guests: {Number(item.capacity) > 0 ? item.capacity : 'Not set'}
@@ -1890,7 +1891,9 @@ export const ProviderDashboard: React.FC<ProviderDashboardProps> = ({
                                 fontSize: '1.1rem'
                               }}
                             >
-                              KES {Number(item.price_per_day).toLocaleString()}
+                              {!isVenue && Number(item.price_per_day) <= 0
+                                ? 'Quote on request'
+                                : `KES ${Number(item.price_per_day).toLocaleString()}`}
                             </span>
                           </div>
 

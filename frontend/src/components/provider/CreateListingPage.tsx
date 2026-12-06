@@ -13,6 +13,7 @@ import toast from 'react-hot-toast';
 import { ApiService } from '../../services/api';
 import type { Venue } from '../../types';
 import { cleanImageUrl } from '../../utils/imageUtils';
+import { parseServiceDescription } from '../../utils/serviceDescription';
 import {
   ListingVerificationDocuments,
   type ListingVerificationDocumentDraft,
@@ -68,6 +69,22 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
     && !serviceCategoryOptions.includes(editingListing.category);
   const existingCustomVenueCategory = editingListing?.listing_type === 'VENUE'
     && !venueCategoryOptions.includes(editingListing.category);
+  const existingServiceDetails = editingListing?.listing_type === 'SERVICE'
+    ? parseServiceDescription(editingListing.description || '')
+    : null;
+  const legacyServiceAdditionalInfo = existingServiceDetails
+    ? [
+      existingServiceDetails.inclusions
+        ? `What's Included / Package Details:\n${existingServiceDetails.inclusions}`
+        : '',
+      existingServiceDetails.eventTypes
+        ? `Supported Event Types:\n${existingServiceDetails.eventTypes}`
+        : '',
+      existingServiceDetails.equipment
+        ? `Special Equipment & Capabilities:\n${existingServiceDetails.equipment}`
+        : '',
+    ].filter(Boolean).join('\n\n')
+    : '';
   const [activeMode, setActiveMode] = useState<'service' | 'venue'>(
     editingListing
       ? editingListing.listing_type === 'SERVICE'
@@ -249,7 +266,7 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
             Showcase your work with photos that help customers understand what they can expect.
           </p>
         </div>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', padding: '9px 13px', borderRadius: '8px', background: '#0d8a73', color: '#fff', fontSize: '0.84rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', padding: '9px 13px', borderRadius: '8px', background: '#0F8F7A', color: '#fff', fontSize: '0.84rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
           <ImagePlus size={16} /> Add Portfolio Image
           <input
             type="file"
@@ -311,19 +328,27 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
 
   // Service form fields
   const [serviceName, setServiceName] = useState(editingListing?.title || '');
-  const [servicePricingBasis, setServicePricingBasis] = useState('');
   const [serviceCategory, setServiceCategory] = useState<string>(
     existingCustomServiceCategory ? 'OTHER' : editingListing?.category || ''
   );
   const [customServiceCategory, setCustomServiceCategory] = useState(
     existingCustomServiceCategory ? editingListing?.category || '' : ''
   );
-  const [serviceDesc, setServiceDesc] = useState(editingListing?.description || '');
-  const [servicePrice, setServicePrice] = useState<number | ''>(editingListing?.price_per_day ?? '');
+  const [serviceDesc, setServiceDesc] = useState(existingServiceDetails?.about || '');
+  const [servicePrice, setServicePrice] = useState<number | ''>(
+    editingListing?.price_per_day && editingListing.price_per_day > 0
+      ? editingListing.price_per_day
+      : ''
+  );
   const [serviceCoverUrl, setServiceCoverUrl] = useState(editingListing?.image_url || '');
-  const [serviceInclusions, setServiceInclusions] = useState('');
-  const [serviceEventTypes, setServiceEventTypes] = useState('');
-  const [serviceDuration, setServiceDuration] = useState('');
+  const [servicePricingDetails, setServicePricingDetails] = useState(
+    existingServiceDetails?.pricingDetails || existingServiceDetails?.pricing || ''
+  );
+  const [serviceCoverage, setServiceCoverage] = useState(existingServiceDetails?.coverage || '');
+  const [serviceDuration, setServiceDuration] = useState(existingServiceDetails?.duration || '');
+  const [serviceAdditionalInfo, setServiceAdditionalInfo] = useState(
+    existingServiceDetails?.additionalInformation || legacyServiceAdditionalInfo
+  );
   const [serviceMaxGuests, setServiceMaxGuests] = useState<number | ''>(
     editingListing?.listing_type === 'SERVICE' && editingListing.capacity > 0
       ? editingListing.capacity
@@ -347,8 +372,7 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
   const [serviceAddress, setServiceAddress] = useState(
     editingListing?.listing_type === 'SERVICE' ? (editingListing.address || '') : ''
   );
-  const [serviceAvailability, setServiceAvailability] = useState('');
-  const [serviceEquipment, setServiceEquipment] = useState('');
+  const [serviceAvailability, setServiceAvailability] = useState(existingServiceDetails?.availability || '');
 
   // Venue form fields
   const [venueName, setVenueName] = useState(editingListing?.title || '');
@@ -421,8 +445,12 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
       toast.error('Please enter the maximum number of guests this service can support.');
       return;
     }
-    if (!servicePrice || Number(servicePrice) <= 0) {
-      toast.error('Please enter a valid starting price.');
+    if (servicePrice !== '' && Number(servicePrice) < 0) {
+      toast.error('Starting price cannot be negative.');
+      return;
+    }
+    if (!servicePricingDetails.trim()) {
+      toast.error('Please add your pricing details.');
       return;
     }
     if (!serviceLocationChoice) {
@@ -443,16 +471,17 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
 
     setIsSubmitting(true);
     try {
-      const fullDescription = editingListing ? serviceDesc.trim() : [
+      const fullDescription = [
         serviceDesc.trim(),
-        serviceInclusions ? `\n\nWhat's Included / Package Details:\n${serviceInclusions.trim()}` : '',
-        serviceEventTypes ? `\n\nSupported Event Types:\n${serviceEventTypes.trim()}` : '',
-        serviceEquipment ? `\n\nSpecial Equipment & Capabilities:\n${serviceEquipment.trim()}` : '',
-        `\n\nPricing Basis: ${servicePricingBasis}`,
-        serviceDuration ? `\nDuration: ${serviceDuration}` : '',
-        serviceMaxGuests ? `\nMax Guests Supported: ${serviceMaxGuests}` : '',
-        serviceAvailability ? `\nAvailability: ${serviceAvailability}` : '',
-      ].filter(Boolean).join('');
+        `Pricing Details:\n${servicePricingDetails.trim()}`,
+        serviceCoverage.trim() ? `Service Coverage:\n${serviceCoverage.trim()}` : '',
+        serviceAvailability ? `Availability: ${serviceAvailability}` : '',
+        serviceDuration.trim() ? `Duration: ${serviceDuration.trim()}` : '',
+        serviceMaxGuests ? `Max Guests Supported: ${serviceMaxGuests}` : '',
+        serviceAdditionalInfo.trim()
+          ? `Additional Information / Special Notes:\n${serviceAdditionalInfo.trim()}`
+          : '',
+      ].filter(Boolean).join('\n\n');
 
       const listingData = {
         listing_type: 'SERVICE' as const,
@@ -461,7 +490,7 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
         location: serviceLocation,
         address: serviceAddress.trim() || undefined,
         capacity: Number(serviceMaxGuests),
-        price_per_day: Number(servicePrice),
+        price_per_day: servicePrice === '' ? 0 : Number(servicePrice),
         description: fullDescription,
         image_url: cleanImageUrl(serviceCoverUrl),
       };
@@ -624,7 +653,7 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
         
         {/* ================= ADD A SERVICE ================= */}
         {activeMode === 'service' && (
-          <div className="listing-form-card featured-card">
+          <div className="listing-form-card featured-card universal-service-form">
             <div className="listing-card-header">
               <div className="listing-card-icon-bubble mint">
                 <Wrench size={22} />
@@ -636,292 +665,298 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
                 </p>
               </div>
             </div>
-            <form onSubmit={handleServiceSubmit} className="listing-form-body">
-            {/* Service Name, Category & Pricing Basis */}
-            <div className="listing-field-row-split">
-              <div className="listing-field-group">
-                <label className="listing-field-label">Service Name *</label>
-                <input
-                  type="text"
-                  required
-                  className="listing-input"
-                  placeholder="e.g. Event planning, Catering, Decoration..."
-                  value={serviceName}
-                  onChange={(e) => setServiceName(e.target.value)}
-                />
-              </div>
-
-              <div className="listing-field-group">
-                <label className="listing-field-label">Service Category *</label>
-                <div className="listing-select-wrapper">
-                  <select
-                    required
-                    className="listing-select"
-                    value={serviceCategory}
-                    onChange={(e) => {
-                      setServiceCategory(e.target.value);
-                      if (e.target.value !== 'OTHER') setCustomServiceCategory('');
-                    }}
-                  >
-                      <option value="">Select a service category</option>
-                    <option value="PHOTOGRAPHY">Photography &amp; Videography</option>
-                    <option value="CATERING">Catering &amp; Bar Service</option>
-                    <option value="DECORATION">Event Decoration &amp; Styling</option>
-                    <option value="ENTERTAINMENT">DJ &amp; Entertainment</option>
-                    <option value="PLANNING">Event Planning &amp; Coordination</option>
-                    <option value="SOUND">Sound &amp; Lighting Equipment</option>
-                    <option value="OTHER">Other</option>
-                  </select>
-                  <ChevronDown className="select-chevron" size={16} />
+            <form onSubmit={handleServiceSubmit} className="listing-form-body universal-service-form-body">
+              <section className="universal-service-section">
+                <div className="universal-service-section-heading">
+                  <span>1</span>
+                  <h3>Basic Information</h3>
                 </div>
-                {serviceCategory === 'OTHER' && (
-                  <input
-                    type="text"
-                    required
-                    maxLength={100}
-                    className="listing-input"
-                    placeholder="Type your service category"
-                    value={customServiceCategory}
-                    onChange={(e) => setCustomServiceCategory(e.target.value)}
-                    style={{ marginTop: '8px' }}
-                  />
-                )}
-              </div>
-            </div>
-
-            <div className="listing-field-group">
-              <label className="listing-field-label">Pricing Basis *</label>
-              <div className="listing-select-wrapper">
-                <select
-                  required={!editingListing}
-                  className="listing-select"
-                  value={servicePricingBasis}
-                  onChange={(e) => setServicePricingBasis(e.target.value)}
-                >
-                  <option value="">Select a pricing basis</option>
-                  <option value="Per Event">Per Event</option>
-                  <option value="Per Hour">Per Hour</option>
-                  <option value="Per Guest">Per Guest / Plate</option>
-                  <option value="Fixed Package">Fixed Package</option>
-                </select>
-                <ChevronDown className="select-chevron" size={16} />
-              </div>
-            </div>
-
-            {/* Description */}
-            <div className="listing-field-group">
-              <div className="field-label-with-counter">
-                <label className="listing-field-label">Description *</label>
-                <span className="field-char-count">{serviceDesc.length}/1000</span>
-              </div>
-              <textarea
-                required
-                rows={3}
-                maxLength={1000}
-                className="listing-textarea"
-                placeholder="Describe your service, what it includes, and what makes it unique..."
-                value={serviceDesc}
-                onChange={(e) => setServiceDesc(e.target.value)}
-              />
-            </div>
-
-            {/* Starting Price & Service Cover Image URL */}
-            <div className="listing-field-row-split">
-              <div className="listing-field-group">
-                <label className="listing-field-label">Starting Price (KES) *</label>
-                <input
-                  type="number"
-                  required
-                  min="1"
-                  className="listing-input"
-                  placeholder="e.g. 15000"
-                  value={servicePrice}
-                  onChange={(e) => setServicePrice(e.target.value === '' ? '' : Number(e.target.value))}
-                />
-              </div>
-
-              <div className="listing-field-group">
-                <label className="listing-field-label">Service Cover Image (Optional)</label>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <input
-                    type="url"
-                    className="listing-input"
-                    placeholder="https://example.com/image.jpg or upload file"
-                    value={serviceCoverUrl}
-                    onChange={(e) => setServiceCoverUrl(e.target.value)}
-                    style={{ flex: 1 }}
-                  />
-                  <label style={{ background: '#f1f5f9', color: '#0d8a73', border: '1px solid #cbd5e1', padding: '10px 14px', borderRadius: '8px', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center' }}>
-                    Upload File
+                <div className="listing-field-row-split">
+                  <div className="listing-field-group">
+                    <label className="listing-field-label" htmlFor="service-name">Service Name *</label>
                     <input
-                      type="file"
-                      accept="image/*"
-                      style={{ display: 'none' }}
-                      onChange={async (e) => {
-                        if (e.target.files && e.target.files[0]) {
-                          const url = await ApiService.uploadImage(e.target.files[0]);
+                      id="service-name"
+                      type="text"
+                      required
+                      className="listing-input"
+                      placeholder="e.g. Event planning, Catering, Makeup..."
+                      value={serviceName}
+                      onChange={(event) => setServiceName(event.target.value)}
+                    />
+                  </div>
+
+                  <div className="listing-field-group">
+                    <label className="listing-field-label" htmlFor="service-category">Service Category *</label>
+                    <div className="listing-select-wrapper">
+                      <select
+                        id="service-category"
+                        required
+                        className="listing-select"
+                        value={serviceCategory}
+                        onChange={(event) => {
+                          setServiceCategory(event.target.value);
+                          if (event.target.value !== 'OTHER') setCustomServiceCategory('');
+                        }}
+                      >
+                        <option value="">Select a service category</option>
+                        <option value="PHOTOGRAPHY">Photography &amp; Videography</option>
+                        <option value="CATERING">Catering &amp; Bar Service</option>
+                        <option value="DECORATION">Event Decoration &amp; Styling</option>
+                        <option value="ENTERTAINMENT">DJ &amp; Entertainment</option>
+                        <option value="PLANNING">Event Planning &amp; Coordination</option>
+                        <option value="SOUND">Sound &amp; Lighting Equipment</option>
+                        <option value="OTHER">Other</option>
+                      </select>
+                      <ChevronDown className="select-chevron" size={16} />
+                    </div>
+                    {serviceCategory === 'OTHER' && (
+                      <input
+                        type="text"
+                        required
+                        maxLength={100}
+                        className="listing-input"
+                        placeholder="Enter any service category, such as Baking or Makeup"
+                        value={customServiceCategory}
+                        onChange={(event) => setCustomServiceCategory(event.target.value)}
+                      />
+                    )}
+                  </div>
+                </div>
+
+                <div className="listing-field-group">
+                  <div className="field-label-with-counter">
+                    <label className="listing-field-label" htmlFor="service-description">Service Description *</label>
+                    <span className="field-char-count">{serviceDesc.length}/1000</span>
+                  </div>
+                  <textarea
+                    id="service-description"
+                    required
+                    rows={3}
+                    maxLength={1000}
+                    className="listing-textarea"
+                    placeholder="Describe your service, experience and what makes it special..."
+                    value={serviceDesc}
+                    onChange={(event) => setServiceDesc(event.target.value)}
+                  />
+                </div>
+              </section>
+
+              <section className="universal-service-section">
+                <div className="universal-service-section-heading">
+                  <span>2</span>
+                  <h3>Flexible Pricing Details</h3>
+                </div>
+                <div className="listing-field-group" style={{ maxWidth: '440px' }}>
+                  <label className="listing-field-label" htmlFor="service-starting-price">Starting Price (KES) <span className="universal-service-optional">(Optional)</span></label>
+                  <input
+                    id="service-starting-price"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    className="listing-input"
+                    placeholder="e.g. 5,000"
+                    value={servicePrice}
+                    onChange={(event) => setServicePrice(event.target.value === '' ? '' : Number(event.target.value))}
+                  />
+                </div>
+                <div className="listing-field-group">
+                  <div className="field-label-with-counter">
+                    <label className="listing-field-label" htmlFor="service-pricing-details">Pricing Details *</label>
+                    <span className="field-char-count">{servicePricingDetails.length}/1000</span>
+                  </div>
+                  <textarea
+                    id="service-pricing-details"
+                    required
+                    rows={4}
+                    maxLength={1000}
+                    className="listing-textarea"
+                    placeholder="Explain your prices, rates, packages, quantities, customization costs or payment arrangements in your own way..."
+                    value={servicePricingDetails}
+                    onChange={(event) => setServicePricingDetails(event.target.value)}
+                  />
+                </div>
+                <div className="listing-info-pill">
+                  <Info size={16} className="info-icon" />
+                  <span><strong>Tip:</strong> List different packages, price ranges, special offers or quote arrangements in your own format.</span>
+                </div>
+              </section>
+
+              <section className="universal-service-section">
+                <div className="universal-service-section-heading">
+                  <span>3</span>
+                  <h3>Service Coverage</h3>
+                </div>
+                <div className="listing-field-row-split">
+                  <div className="listing-field-group">
+                    <label className="listing-field-label" htmlFor="service-location">Primary Service Location *</label>
+                    <div className="listing-select-wrapper">
+                      <select
+                        id="service-location"
+                        required
+                        className="listing-select"
+                        value={serviceLocationChoice}
+                        onChange={(event) => setServiceLocationChoice(event.target.value)}
+                      >
+                        <option value="">Select a service location</option>
+                        <option value={nyeriCountyLocation}>{nyeriCountyLocation}</option>
+                        {nyeriLocationOptions.map((location) => (
+                          <option key={location} value={location}>{location}</option>
+                        ))}
+                        <option value="OTHER">Other locality</option>
+                      </select>
+                      <ChevronDown className="select-chevron" size={16} />
+                    </div>
+                    {serviceLocationChoice === 'OTHER' && (
+                      <input
+                        type="text"
+                        required
+                        className="listing-input"
+                        placeholder="Enter your Nyeri County locality"
+                        value={customServiceLocation}
+                        onChange={(event) => setCustomServiceLocation(event.target.value)}
+                      />
+                    )}
+                  </div>
+                  <div className="listing-field-group">
+                    <label className="listing-field-label" htmlFor="service-coverage-area">Other Areas Covered <span className="universal-service-optional">(Optional)</span></label>
+                    <input
+                      id="service-coverage-area"
+                      type="text"
+                      className="listing-input"
+                      placeholder="e.g. Nyeri town and nearby areas"
+                      value={serviceCoverage}
+                      onChange={(event) => setServiceCoverage(event.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="listing-field-row-split">
+                  <div className="listing-field-group">
+                    <label className="listing-field-label" htmlFor="service-capacity">Maximum Guests or Customers per Booking *</label>
+                    <input
+                      id="service-capacity"
+                      type="number"
+                      required
+                      min="1"
+                      className="listing-input"
+                      placeholder="Enter maximum capacity"
+                      value={serviceMaxGuests}
+                      onChange={(event) => setServiceMaxGuests(event.target.value === '' ? '' : Number(event.target.value))}
+                    />
+                  </div>
+                  <div className="listing-field-group">
+                    <label className="listing-field-label" htmlFor="service-address">Detailed Address <span className="universal-service-optional">(Optional)</span></label>
+                    <input
+                      id="service-address"
+                      type="text"
+                      className="listing-input"
+                      placeholder="Street address or business location"
+                      value={serviceAddress}
+                      onChange={(event) => setServiceAddress(event.target.value)}
+                    />
+                  </div>
+                </div>
+              </section>
+
+              <section className="universal-service-section">
+                <div className="universal-service-section-heading">
+                  <span>4</span>
+                  <h3>Availability &amp; Additional Information</h3>
+                </div>
+                <div className="listing-field-row-split">
+                  <div className="listing-field-group">
+                    <label className="listing-field-label" htmlFor="service-availability">Availability *</label>
+                    <div className="listing-select-wrapper">
+                      <select
+                        id="service-availability"
+                        required={!editingListing}
+                        className="listing-select"
+                        value={serviceAvailability}
+                        onChange={(event) => setServiceAvailability(event.target.value)}
+                      >
+                        <option value="">Select availability</option>
+                        <option value="Weekdays & Weekends (Flexible)">Weekdays &amp; Weekends (Flexible)</option>
+                        <option value="Weekends Only">Weekends Only</option>
+                        <option value="Weekdays Only">Weekdays Only</option>
+                        <option value="Available on Request">Available on Request</option>
+                      </select>
+                      <ChevronDown className="select-chevron" size={16} />
+                    </div>
+                  </div>
+                  <div className="listing-field-group">
+                    <label className="listing-field-label" htmlFor="service-duration">Service Duration <span className="universal-service-optional">(Optional)</span></label>
+                    <input
+                      id="service-duration"
+                      type="text"
+                      className="listing-input"
+                      placeholder="e.g. 2 hours, half day"
+                      value={serviceDuration}
+                      onChange={(event) => setServiceDuration(event.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="listing-field-group">
+                  <div className="field-label-with-counter">
+                    <label className="listing-field-label" htmlFor="service-additional-info">Additional Information / Special Notes <span className="universal-service-optional">(Optional)</span></label>
+                    <span className="field-char-count">{serviceAdditionalInfo.length}/1000</span>
+                  </div>
+                  <textarea
+                    id="service-additional-info"
+                    rows={3}
+                    maxLength={1000}
+                    className="listing-textarea"
+                    placeholder="Tell customers anything unique about your business that other fields do not capture..."
+                    value={serviceAdditionalInfo}
+                    onChange={(event) => setServiceAdditionalInfo(event.target.value)}
+                  />
+                </div>
+              </section>
+
+              <section className="universal-service-section">
+                <div className="universal-service-section-heading">
+                  <span>5</span>
+                  <h3>Images &amp; Portfolio</h3>
+                </div>
+                <div className="listing-field-group">
+                  <label className="listing-field-label" htmlFor="service-cover-url">Service Cover Image <span className="universal-service-optional">(Optional)</span></label>
+                  <div className="universal-service-image-row">
+                    <input
+                      id="service-cover-url"
+                      type="url"
+                      className="listing-input"
+                      placeholder="Paste an image URL or upload a file"
+                      value={serviceCoverUrl}
+                      onChange={(event) => setServiceCoverUrl(event.target.value)}
+                    />
+                    <label className="universal-service-upload-button">
+                      Upload Image
+                      <input
+                        type="file"
+                        accept="image/*"
+                        hidden
+                        onChange={async (event) => {
+                          const file = event.target.files?.[0];
+                          if (!file) return;
+                          const url = await ApiService.uploadImage(file);
                           if (url) {
                             setServiceCoverUrl(url);
                             toast.success('Service image uploaded successfully!');
                           } else {
                             toast.error('Failed to upload image.');
                           }
-                        }
-                      }}
-                    />
-                  </label>
+                        }}
+                      />
+                    </label>
+                  </div>
                 </div>
-              </div>
-            </div>
+                {portfolioSection}
+              </section>
 
-            {portfolioSection}
-
-            <ListingVerificationDocuments
-              documents={serviceVerificationDocuments}
-              onChange={setServiceVerificationDocuments}
-              disabled={isSubmitting}
-            />
-
-            {/* What's Included / Package Details */}
-            <div className="listing-field-group">
-              <div className="field-label-with-counter">
-                <label className="listing-field-label">What's Included / Package Details *</label>
-                <span className="field-char-count">{serviceInclusions.length}/500</span>
-              </div>
-              <textarea
-                required
-                rows={2}
-                maxLength={500}
-                className="listing-textarea"
-                placeholder="List what's included in your service or package..."
-                value={serviceInclusions}
-                onChange={(e) => setServiceInclusions(e.target.value)}
+              <ListingVerificationDocuments
+                documents={serviceVerificationDocuments}
+                onChange={setServiceVerificationDocuments}
+                disabled={isSubmitting}
               />
-            </div>
-
-            {/* Supported Event Types & Duration */}
-            <div className="listing-field-row-split">
-              <div className="listing-field-group">
-                <label className="listing-field-label">Supported Event Types *</label>
-                <input
-                  type="text"
-                  required={!editingListing}
-                  className="listing-input"
-                  placeholder="e.g. Weddings, Birthdays, Corporate Events..."
-                  value={serviceEventTypes}
-                  onChange={(e) => setServiceEventTypes(e.target.value)}
-                />
-              </div>
-
-              <div className="listing-field-group">
-                <label className="listing-field-label">Service Duration / Hours</label>
-                <input
-                  type="text"
-                  className="listing-input"
-                  placeholder="e.g. 4 hours"
-                  value={serviceDuration}
-                  onChange={(e) => setServiceDuration(e.target.value)}
-                />
-              </div>
-            </div>
-
-            {/* Maximum Guests & Service Area */}
-            <div className="listing-field-row-split">
-              <div className="listing-field-group">
-                <label className="listing-field-label">Maximum Guests Supported *</label>
-                <input
-                  type="number"
-                  required
-                  min="1"
-                  className="listing-input"
-                  placeholder="Enter maximum guests"
-                  value={serviceMaxGuests}
-                  onChange={(e) => setServiceMaxGuests(e.target.value === '' ? '' : Number(e.target.value))}
-                />
-              </div>
-
-              <div className="listing-field-group">
-                <label className="listing-field-label">Service Area *</label>
-                <div className="listing-select-wrapper">
-                  <select
-                    required
-                    className="listing-select"
-                    value={serviceLocationChoice}
-                    onChange={(e) => setServiceLocationChoice(e.target.value)}
-                  >
-                    <option value="">Select a service area</option>
-                    <option value={nyeriCountyLocation}>{nyeriCountyLocation}</option>
-                    {nyeriLocationOptions.map((location) => (
-                      <option key={location} value={location}>{location}</option>
-                    ))}
-                    <option value="OTHER">Other locality</option>
-                  </select>
-                  <ChevronDown className="select-chevron" size={16} />
-                </div>
-                {serviceLocationChoice === 'OTHER' && (
-                  <input
-                    type="text"
-                    required
-                    className="listing-input"
-                    placeholder="Enter custom locality"
-                    value={customServiceLocation}
-                    onChange={(e) => setCustomServiceLocation(e.target.value)}
-                    style={{ marginTop: '8px' }}
-                  />
-                )}
-                <input
-                  type="text"
-                  className="listing-input"
-                  placeholder="Detailed street address (optional)"
-                  value={serviceAddress}
-                  onChange={(e) => setServiceAddress(e.target.value)}
-                  style={{ marginTop: '8px' }}
-                />
-              </div>
-            </div>
-
-            {/* Availability & Equipment / Staff */}
-            <div className="listing-field-row-split">
-              <div className="listing-field-group">
-                <label className="listing-field-label">Availability *</label>
-                <div className="listing-select-wrapper">
-                  <select
-                    required={!editingListing}
-                    className="listing-select"
-                    value={serviceAvailability}
-                    onChange={(e) => setServiceAvailability(e.target.value)}
-                  >
-                    <option value="">Select availability</option>
-                    <option value="Weekdays & Weekends (Flexible)">Weekdays & Weekends (Flexible)</option>
-                    <option value="Weekends Only">Weekends Only</option>
-                    <option value="Weekdays Only">Weekdays Only</option>
-                    <option value="Available on Request">Available on Request</option>
-                  </select>
-                  <ChevronDown className="select-chevron" size={16} />
-                </div>
-              </div>
-
-              <div className="listing-field-group">
-                <div className="field-label-with-counter">
-                  <label className="listing-field-label">Equipment / Staff / Special Capabilities (Optional)</label>
-                  <span className="field-char-count">{serviceEquipment.length}/300</span>
-                </div>
-                <input
-                  type="text"
-                  maxLength={300}
-                  className="listing-input"
-                  placeholder="e.g. Cameras, lighting, trained staff..."
-                  value={serviceEquipment}
-                  onChange={(e) => setServiceEquipment(e.target.value)}
-                />
-              </div>
-            </div>
-
-            {/* Info notice pill */}
-            <div className="listing-info-pill">
-              <Info size={16} className="info-icon" />
-              <span>This is a general listing. You can add custom details that match your specific service.</span>
-            </div>
 
             {/* Action buttons */}
             <div className="listing-card-actions">

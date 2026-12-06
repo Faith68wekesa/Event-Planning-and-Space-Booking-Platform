@@ -57,9 +57,9 @@ export const ListingVerificationDocuments: React.FC<ListingVerificationDocuments
   return (
     <section style={{ margin: '8px 0 20px', padding: '18px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px' }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', marginBottom: '14px' }}>
-        <FileText size={20} color="#0d8a73" />
+        <FileText size={20} color="#0F8F7A" />
         <div>
-          <h3 style={{ margin: '0 0 5px', color: '#0f172a', fontSize: '1.05rem', fontWeight: 800 }}>
+          <h3 style={{ margin: '0 0 5px', color: '#14213D', fontSize: '1.05rem', fontWeight: 800 }}>
             Business Verification Documents *
           </h3>
           <p style={{ margin: 0, color: '#64748b', fontSize: '0.85rem', lineHeight: 1.45 }}>

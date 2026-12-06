@@ -152,6 +152,25 @@ class BackendAccessControlTests(TestCase):
         self.assertEqual(listing['category_display'], 'Live Streaming')
         self.assertTrue(Venue.objects.filter(pk=listing_id, category='Live Streaming').exists())
 
+    def test_service_can_be_created_without_a_starting_price(self):
+        self.vendor_profile.is_verified = True
+        self.vendor_profile.verification_status = 'APPROVED'
+        self.vendor_profile.save(update_fields=['is_verified', 'verification_status'])
+        self.client.force_authenticate(user=self.vendor_user)
+
+        response = self.client.post('/api/venues/', {
+            'listing_type': 'SERVICE',
+            'title': 'Custom Quote Photography',
+            'category': 'PHOTOGRAPHY',
+            'location': 'Nyeri County, Kenya',
+            'capacity': 10,
+            'price_per_day': 0,
+            'description': 'Pricing is provided after discussing each project.',
+        }, format='json')
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['price_per_day'], '0.00')
+
     def test_venue_serializer_persists_custom_venue_category(self):
         venue = VenueSerializer(data={
             'listing_type': 'VENUE',

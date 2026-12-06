@@ -1381,6 +1381,121 @@
   box-shadow: 0 10px 25px -5px rgba(13, 138, 115, 0.08), 0 8px 10px -6px rgba(0, 0, 0, 0.02);
 }
 
+.universal-service-form .listing-card-title,
+.universal-service-form .listing-field-label {
+  color: #14213d;
+}
+
+.universal-service-form .listing-card-icon-bubble.mint {
+  color: #0f8f7a;
+}
+
+.universal-service-form .listing-input:focus,
+.universal-service-form .listing-textarea:focus,
+.universal-service-form .listing-select:focus {
+  border-color: #0f8f7a;
+  box-shadow: 0 0 0 3px rgba(15, 143, 122, 0.12);
+}
+
+.universal-service-form .btn-listing-submit {
+  background: #0f8f7a;
+  box-shadow: 0 2px 8px rgba(15, 143, 122, 0.25);
+}
+
+.universal-service-form .btn-listing-submit:hover:not(:disabled) {
+  background: #0b7262;
+  box-shadow: 0 4px 12px rgba(15, 143, 122, 0.35);
+}
+
+.universal-service-form-body {
+  gap: 14px;
+}
+
+.universal-service-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #ffffff;
+}
+
+.universal-service-section-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.universal-service-section-heading > span {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  place-items: center;
+  border-radius: 50%;
+  background: #0f8f7a;
+  color: #ffffff;
+  font-size: 0.83rem;
+  font-weight: 800;
+}
+
+.universal-service-section-heading h3 {
+  margin: 0;
+  color: #14213d;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.universal-service-optional {
+  color: #64748b;
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
+.universal-service-form .listing-info-pill {
+  border-color: #c8ece5;
+  background: #effbf8;
+  color: #14213d;
+}
+
+.universal-service-form .info-icon {
+  color: #0f8f7a;
+}
+
+.universal-service-image-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.universal-service-upload-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 0 14px;
+  border: 1px solid #0f8f7a;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #0f8f7a;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .universal-service-section {
+    padding: 13px;
+  }
+
+  .universal-service-image-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
 .listing-card-header {
   display: flex;
   align-items: center;

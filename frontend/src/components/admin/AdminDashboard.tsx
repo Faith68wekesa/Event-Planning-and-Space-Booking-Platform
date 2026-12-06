@@ -176,16 +176,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     Number(inspectVenueModal?.capacity) > 0 ? `${inspectVenueModal?.capacity} Guests` : 'Not specified'
   );
   const inspectServiceFacts = inspectServiceDetails ? [
-    { label: 'Event Types', value: inspectServiceDetails.eventTypes || 'Not specified' },
-    { label: 'Duration', value: inspectServiceDetails.duration || 'Not specified' },
+    { label: 'Service Coverage', value: inspectServiceDetails.coverage || inspectVenueModal?.location || 'Not specified' },
     {
-      label: 'Max Guests',
+      label: 'Max Guests / Customers',
       value: /guest/i.test(inspectServiceMaxGuests) || inspectServiceMaxGuests === 'Not specified'
         ? inspectServiceMaxGuests
         : `${inspectServiceMaxGuests} Guests`,
     },
     { label: 'Availability', value: inspectServiceDetails.availability || 'Not specified' },
-    { label: 'Pricing', value: inspectServiceDetails.pricing || 'Not specified' },
+    ...(inspectServiceDetails.eventTypes ? [{ label: 'Event Types', value: inspectServiceDetails.eventTypes }] : []),
+    ...(inspectServiceDetails.duration ? [{ label: 'Duration', value: inspectServiceDetails.duration }] : []),
+    ...(inspectServiceDetails.pricing ? [{ label: 'Legacy Pricing Basis', value: inspectServiceDetails.pricing }] : []),
   ] : [];
 
   useEffect(() => {
@@ -1788,7 +1789,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               <div style={{ fontSize: '0.78rem', color: '#64748b' }}>{v.location}</div>
                             </td>
                             <td style={{ padding: '14px 16px' }}>
-                              <div style={{ fontWeight: 700, color: '#0d8a73' }}>KES {Number(v.price_per_day).toLocaleString()}/day</div>
+                              <div style={{ fontWeight: 700, color: '#0d8a73' }}>
+                                {isServiceListing(v) && Number(v.price_per_day) <= 0
+                                  ? 'Quote on request'
+                                  : `KES ${Number(v.price_per_day).toLocaleString()}${isServiceListing(v) ? '' : '/day'}`}
+                              </div>
                               <div style={{ fontSize: '0.78rem', color: '#64748b' }}>{v.capacity > 0 ? `Up to ${v.capacity} guests` : 'Service / Package'}</div>
                             </td>
                             <td style={{ padding: '14px 16px' }}>
@@ -3344,7 +3349,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         {inspectedListingIsService ? 'Service Rate' : 'Daily Rental Rate'}
                       </span>
                       <strong style={{ color: '#0d8a73', fontSize: '1rem' }}>
-                        KES {Number(inspectVenueModal.price_per_day).toLocaleString()}
+                        {inspectedListingIsService && Number(inspectVenueModal.price_per_day) <= 0
+                          ? 'Quote on request'
+                          : `KES ${Number(inspectVenueModal.price_per_day).toLocaleString()}`}
                       </strong>
                     </div>
                     <button onClick={() => { setInspectPortfolioIndex(null); setInspectVenueModal(null); }} style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', padding: '4px' }}>
@@ -3468,6 +3475,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '9px', border: '1px solid #e2e8f0' }}>
                           <h4 style={{ margin: '0 0 5px', color: '#1e293b', fontSize: '0.88rem' }}>About this Service</h4>
                           <p style={{ margin: 0, color: '#334155', lineHeight: 1.5, fontSize: '0.84rem' }}>{inspectServiceDetails.about}</p>
+                        </div>
+                      )}
+
+                      {inspectServiceDetails.pricingDetails && (
+                        <div style={{ background: '#effbf8', padding: '12px 14px', borderRadius: '9px', border: '1px solid #c8ece5' }}>
+                          <h4 style={{ margin: '0 0 5px', color: '#14213d', fontSize: '0.88rem' }}>Flexible Pricing Details</h4>
+                          <p style={{ margin: 0, color: '#334155', lineHeight: 1.5, fontSize: '0.84rem', whiteSpace: 'pre-wrap' }}>
+                            {inspectServiceDetails.pricingDetails}
+                          </p>
+                        </div>
+                      )}
+
+                      {inspectServiceDetails.additionalInformation && (
+                        <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '9px', border: '1px solid #e2e8f0' }}>
+                          <h4 style={{ margin: '0 0 5px', color: '#1e293b', fontSize: '0.88rem' }}>Additional Information / Special Notes</h4>
+                          <p style={{ margin: 0, color: '#334155', lineHeight: 1.5, fontSize: '0.84rem', whiteSpace: 'pre-wrap' }}>
+                            {inspectServiceDetails.additionalInformation}
+                          </p>
                         </div>
                       )}
 
