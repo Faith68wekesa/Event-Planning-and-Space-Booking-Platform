@@ -21,6 +21,7 @@ from .views import (
     mpesa_simulate_payment,
 )
 from .admin_reports import AdminReportExportView, AdminReportsView
+from .customer_reports import CustomerReportExportView, CustomerReportsView
 
 router = DefaultRouter()
 router.register(r'users', UserViewSet, basename='user')
@@ -59,6 +60,8 @@ urlpatterns = [
     path('analytics/venue-owner/<int:owner_id>/export-csv/', export_venue_owner_analytics_csv, name='venue-owner-analytics-export-csv'),
     path('admin/reports/', AdminReportsView.as_view(), name='admin-reports'),
     path('admin/reports/export/<str:export_format>/', AdminReportExportView.as_view(), name='admin-reports-export'),
+    path('customer/reports/', CustomerReportsView.as_view(), name='customer-reports'),
+    path('customer/reports/export/<str:export_format>/', CustomerReportExportView.as_view(), name='customer-reports-export'),
 
     # --- NEW: M-Pesa Daraja endpoints ---
     path('mpesa/simulate/', mpesa_simulate_payment, name='mpesa-simulate'),

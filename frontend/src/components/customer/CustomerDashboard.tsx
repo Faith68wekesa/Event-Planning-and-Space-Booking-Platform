@@ -33,6 +33,7 @@ import {
   Smartphone, // <-- Added for M-Pesa
   ThumbsUp,
   ThumbsDown,
+  BarChart3,
 } from 'lucide-react';
 import { ApiService } from '../../services/api';
 import toast from 'react-hot-toast';
@@ -42,6 +43,7 @@ import { getPaymentByBooking, type PaymentRecord } from '../../services/mpesa'; 
 import { VenueGrid } from '../marketplace/VenueGrid';
 import { realtimeClient } from '../../services/realtime';
 import { cleanImageUrl } from '../../utils/imageUtils';
+import { CustomerReportsPage } from './CustomerReportsPage';
 
 interface CustomerDashboardProps {
   bookings: Booking[];
@@ -54,7 +56,7 @@ interface CustomerDashboardProps {
   onLogout?: () => void;
   venues?: Venue[];
   services?: Venue[];
-  initialTab?: 'dashboard' | 'events' | 'services' | 'venues' | 'bookings' | 'reviews' | 'messages' | 'profile' | 'settings';
+  initialTab?: 'dashboard' | 'events' | 'services' | 'venues' | 'bookings' | 'reviews' | 'reports' | 'messages' | 'profile' | 'settings';
   initialChatPartnerId?: number | null;
 }
 
@@ -74,7 +76,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
 }) => {
   const currentUserAvatarUrl = cleanImageUrl(currentUser?.avatar_url || currentUser?.profile_picture);
   const [activeTab, setActiveTab] = useState<
-    'dashboard' | 'events' | 'services' | 'venues' | 'bookings' | 'reviews' | 'messages' | 'profile' | 'settings'
+    'dashboard' | 'events' | 'services' | 'venues' | 'bookings' | 'reviews' | 'reports' | 'messages' | 'profile' | 'settings'
   >(initialTab);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -1154,6 +1156,18 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
             <div className="customer-nav-item-left">
               <Star size={18} />
               <span>My Reviews</span>
+            </div>
+          </button>
+
+          <button
+            className={`customer-nav-item ${activeTab === 'reports' ? 'active' : ''}`}
+            onClick={() => setActiveTab('reports')}
+            aria-label="My Reports"
+            title="My Reports"
+          >
+            <div className="customer-nav-item-left">
+              <BarChart3 size={18} />
+              <span>My Reports</span>
             </div>
           </button>
 
@@ -2927,6 +2941,8 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
             </div>
           </div>
         )}
+
+        {activeTab === 'reports' && <CustomerReportsPage />}
 
         {/* Messages View */}
         {activeTab === 'messages' && (() => {
