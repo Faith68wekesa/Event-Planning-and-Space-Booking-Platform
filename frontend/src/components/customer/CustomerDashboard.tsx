@@ -1911,23 +1911,25 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                                 alignItems: 'center',
                                 marginBottom: '8px',
                               }}>
-                                <span
-                                  title={venue.is_cold_start
-                                    ? 'No preference-specific score is available; this is a general recommendation.'
-                                    : 'Calculated similarity to your event preferences, not a probability.'}
-                                  style={{
-                                    fontSize: '0.75rem',
-                                    fontWeight: 700,
-                                    color: '#0F8F7A',
-                                    background: '#e6f5f1',
-                                    padding: '5px 8px',
-                                    borderRadius: '20px',
-                                  }}
-                                >
-                                  {venue.is_cold_start
-                                    ? 'General recommendation'
-                                    : `Match Score: ${Math.round(venue.match_score * 100)}%`}
-                                </span>
+                                {lastSearchQuery && (
+                                  <span
+                                    title={venue.is_cold_start
+                                      ? 'No preference-specific score is available; this is a general recommendation.'
+                                      : 'Calculated similarity to your event preferences, not a probability.'}
+                                    style={{
+                                      fontSize: '0.75rem',
+                                      fontWeight: 700,
+                                      color: '#0F8F7A',
+                                      background: '#e6f5f1',
+                                      padding: '5px 8px',
+                                      borderRadius: '20px',
+                                    }}
+                                  >
+                                    {venue.is_cold_start
+                                      ? 'General recommendation'
+                                      : `Match Score: ${Math.round(venue.match_score * 100)}%`}
+                                  </span>
+                                )}
                                 <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
                                   <Star size={13} fill="#f59e0b" color="#f59e0b" /> {Number(venue.rating || 0).toFixed(1)}
                                 </span>
@@ -2056,25 +2058,27 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                                 </div>
                               )}
                               <div style={{ padding: '14px' }}>
-                                <span
-                                  title={service.is_cold_start
-                                    ? 'No preference-specific score is available; this is a general recommendation.'
-                                    : 'Calculated similarity to your search or service history, not a probability.'}
-                                  style={{
-                                    display: 'inline-block',
-                                    fontSize: '0.75rem',
-                                    fontWeight: 700,
-                                    color: '#0F8F7A',
-                                    background: '#e6f5f1',
-                                    padding: '5px 8px',
-                                    borderRadius: '20px',
-                                    marginBottom: '8px',
-                                  }}
-                                >
-                                  {service.is_cold_start
-                                    ? 'General recommendation'
-                                    : `Match Score: ${Math.round(service.match_score * 100)}%`}
-                                </span>
+                                {lastSearchQuery && (
+                                  <span
+                                    title={service.is_cold_start
+                                      ? 'No preference-specific score is available; this is a general recommendation.'
+                                      : 'Calculated similarity to your search or service history, not a probability.'}
+                                    style={{
+                                      display: 'inline-block',
+                                      fontSize: '0.75rem',
+                                      fontWeight: 700,
+                                      color: '#0F8F7A',
+                                      background: '#e6f5f1',
+                                      padding: '5px 8px',
+                                      borderRadius: '20px',
+                                      marginBottom: '8px',
+                                    }}
+                                  >
+                                    {service.is_cold_start
+                                      ? 'General recommendation'
+                                      : `Match Score: ${Math.round(service.match_score * 100)}%`}
+                                  </span>
+                                )}
                                 <h4 style={{
                                   fontSize: '1rem',
                                   fontWeight: 700,
