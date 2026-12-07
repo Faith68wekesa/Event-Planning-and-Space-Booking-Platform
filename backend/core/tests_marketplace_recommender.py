@@ -27,7 +27,15 @@ from core.ml.marketplace_recommender import (
     _rolling_leave_one_out_folds,
     _as_of_customer_preferences,
 )
-from core.models import Booking, Event, User, UserInteraction, Venue, VendorProfile
+from core.models import (
+    Booking,
+    Event,
+    User,
+    UserInteraction,
+    Venue,
+    VendorProfile,
+    VerificationDocument,
+)
 
 
 class MarketplaceRecommenderTests(TestCase):
@@ -82,7 +90,16 @@ class MarketplaceRecommenderTests(TestCase):
             'is_available': True,
         }
         fields.update(overrides)
-        return Venue.objects.create(**fields)
+        listing = Venue.objects.create(**fields)
+        VerificationDocument.objects.create(
+            user=listing.vendor.user,
+            vendor=listing.vendor,
+            listing=listing,
+            document_type='BUSINESS_REGISTRATION',
+            status='APPROVED',
+            file=f'listing-{listing.pk}-business-document.pdf',
+        )
+        return listing
 
     @staticmethod
     def event(customer_id, item_id, listing_type, signal, days_ago):

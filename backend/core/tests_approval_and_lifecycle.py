@@ -136,6 +136,64 @@ class AdminApprovalAndLifecycleTestCase(TestCase):
             is_verified=True,
             is_available=True
         )
+        VerificationDocument.objects.create(
+            user=self.venue_owner_user,
+            venue_owner=self.owner_profile,
+            listing=approved_venue,
+            document_type='OPERATING_LICENSE',
+            status='APPROVED',
+            file='approved-permit.pdf',
+        )
+        approved_without_documents = Venue.objects.create(
+            owner=self.owner_profile,
+            title='Approved But Missing Documents',
+            category='WEDDING',
+            location='Nyeri County, Kenya',
+            capacity=150,
+            price_per_day=35000,
+            approval_status='APPROVED',
+            is_verified=True,
+            is_available=True,
+        )
+        expired_document_venue = Venue.objects.create(
+            owner=self.owner_profile,
+            title='Approved With Expired Document',
+            category='WEDDING',
+            location='Nyeri County, Kenya',
+            capacity=150,
+            price_per_day=35000,
+            approval_status='APPROVED',
+            is_verified=True,
+            is_available=True,
+        )
+        VerificationDocument.objects.create(
+            user=self.venue_owner_user,
+            venue_owner=self.owner_profile,
+            listing=expired_document_venue,
+            document_type='OPERATING_LICENSE',
+            status='APPROVED',
+            expiry_date=date.today() - timedelta(days=1),
+            file='expired-permit.pdf',
+        )
+        mismatched_document_venue = Venue.objects.create(
+            owner=self.owner_profile,
+            title='Approved With Another Providers Document',
+            category='WEDDING',
+            location='Nyeri County, Kenya',
+            capacity=150,
+            price_per_day=35000,
+            approval_status='APPROVED',
+            is_verified=True,
+            is_available=True,
+        )
+        VerificationDocument.objects.create(
+            user=self.vendor_user,
+            vendor=self.vendor_profile,
+            listing=mismatched_document_venue,
+            document_type='OPERATING_LICENSE',
+            status='APPROVED',
+            file='wrong-provider-permit.pdf',
+        )
         pending_venue = Venue.objects.create(
             owner=self.owner_profile,
             title='Pending Venue Secret',
@@ -176,6 +234,9 @@ class AdminApprovalAndLifecycleTestCase(TestCase):
         venue_list = res.data.get('results', res.data) if isinstance(res.data, dict) else res.data
         returned_ids = [item['id'] for item in venue_list]
         self.assertIn(approved_venue.id, returned_ids)
+        self.assertNotIn(approved_without_documents.id, returned_ids)
+        self.assertNotIn(expired_document_venue.id, returned_ids)
+        self.assertNotIn(mismatched_document_venue.id, returned_ids)
         self.assertNotIn(pending_venue.id, returned_ids)
         self.assertNotIn(rejected_venue.id, returned_ids)
         self.assertNotIn(orphaned_venue.id, returned_ids)
@@ -197,6 +258,14 @@ class AdminApprovalAndLifecycleTestCase(TestCase):
             approval_status='APPROVED',
             is_verified=True,
             is_available=True,
+        )
+        VerificationDocument.objects.create(
+            user=self.venue_owner_user,
+            venue_owner=self.owner_profile,
+            listing=venue,
+            document_type='OPERATING_LICENSE',
+            status='APPROVED',
+            file='capacity-check-permit.pdf',
         )
         Booking.objects.create(
             customer=self.customer,

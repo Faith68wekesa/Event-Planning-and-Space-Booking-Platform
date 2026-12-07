@@ -586,8 +586,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const handleApproveVerificationDocument = async (document: VerificationDocument) => {
     const result = await ApiService.approveVerificationDocument(
       document.id,
-      'Approved by Administrator',
-      currentUser?.id
+      'Approved by Administrator'
     );
     if (!result.success || !result.data) {
       toast.error(result.error || 'Failed to approve document.');
@@ -1948,7 +1947,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '20px' }}>
                 <div>
                   <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#1e293b', margin: '0 0 4px' }}>Provider Verification Queue</h2>
-                  <p style={{ margin: 0, color: '#64748b', fontSize: '0.85rem' }}>Review business profiles and their supporting documents. Approve an account only after at least one valid document is approved.</p>
+                  <p style={{ margin: 0, color: '#64748b', fontSize: '0.85rem' }}>Review business profiles and supporting documents separately. Listings remain hidden until the profile, listing, and required valid documents are approved.</p>
                 </div>
 
                 <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -3897,7 +3896,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       const reason = docRejectionReason.trim() || 'Document does not satisfy LOCYFY verification requirements.';
                       setSubmittingDocReview(true);
                       try {
-                        const res = await ApiService.rejectVerificationDocument(rejectingDocModal.id, reason, docAdminNotes, currentUser?.id);
+                        const res = await ApiService.rejectVerificationDocument(rejectingDocModal.id, reason, docAdminNotes);
                         if (res.success) {
                           setVerificationDocuments(prev => prev.map(d => d.id === rejectingDocModal.id ? res.data || { ...d, status: 'REJECTED', rejection_reason: reason } : d));
                           toast.success(`Document marked as rejected.`);

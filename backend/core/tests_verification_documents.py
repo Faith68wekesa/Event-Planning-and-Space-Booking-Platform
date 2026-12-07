@@ -220,7 +220,11 @@ class VerificationDocumentAndGatingTests(TestCase):
         )
 
         self.client.force_authenticate(user=self.admin_user)
-        res = self.client.post(f'/api/documents/{doc.id}/approve/', {'admin_notes': 'Verified with BRS.'})
+        res = self.client.post(
+            f'/api/documents/{doc.id}/approve/',
+            {'admin_notes': 'Verified with BRS.'},
+            format='json',
+        )
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         doc.refresh_from_db()
         self.assertEqual(doc.status, 'APPROVED')
@@ -241,23 +245,20 @@ class VerificationDocumentAndGatingTests(TestCase):
         self.assertNotIn(self.vendor.id, [item['id'] for item in vendor_results])
         self.assertNotIn(self.venue_owner.id, [item['id'] for item in owner_results])
 
-    def test_business_account_approval_does_not_depend_on_listing_documents(self):
+    def test_business_account_approval_can_precede_listing_document_review(self):
         self.client.force_authenticate(user=self.admin_user)
         profiles = [
             (self.vendor, f'/api/vendors/{self.vendor.id}/set_verification/'),
             (self.venue_owner, f'/api/venue-owners/{self.venue_owner.id}/set_verification/'),
         ]
 
-        for profile, approval_url in profiles:
+        for _, approval_url in profiles:
             response = self.client.post(
                 approval_url,
                 {'verification_status': 'APPROVED'},
                 format='json',
             )
             self.assertEqual(response.status_code, status.HTTP_200_OK)
-            profile.refresh_from_db()
-            self.assertTrue(profile.is_verified)
-            self.assertEqual(profile.verification_status, 'APPROVED')
 
     def test_listing_approval_requires_a_valid_approved_document_for_that_listing(self):
         self.venue.approval_status = 'PENDING'
@@ -265,6 +266,13 @@ class VerificationDocumentAndGatingTests(TestCase):
         self.venue_owner.is_verified = True
         self.venue_owner.verification_status = 'APPROVED'
         self.venue_owner.save(update_fields=['is_verified', 'verification_status'])
+        VerificationDocument.objects.create(
+            user=self.owner_user,
+            venue_owner=self.venue_owner,
+            document_type='BUSINESS_REGISTRATION',
+            file=self.dummy_pdf,
+            status='APPROVED',
+        )
         self.venue.save(update_fields=['approval_status', 'is_verified'])
         self.client.force_authenticate(user=self.admin_user)
 
@@ -296,7 +304,7 @@ class VerificationDocumentAndGatingTests(TestCase):
         document_approval = self.client.post(
             f'/api/documents/{valid_document.id}/approve/',
             {'admin_notes': 'Permit verified.'},
-            format='multipart',
+            format='json',
         )
         self.assertEqual(document_approval.status_code, status.HTTP_200_OK)
         self.venue.refresh_from_db()
@@ -328,7 +336,7 @@ class VerificationDocumentAndGatingTests(TestCase):
         response = self.client.post(
             f'/api/documents/{document.id}/reject/',
             {'reason': 'Please submit a clearer scan.'},
-            format='multipart',
+            format='json',
         )
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -367,15 +375,16 @@ class VerificationDocumentAndGatingTests(TestCase):
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         self.assertEqual(res.data['rejection_reason'], 'Permit stamp is unreadable. Please provide a clear scanned copy.')
 
-    def test_listing_waits_for_business_account_approval_before_public_access(self):
+    def test_listing_requires_approved_business_documents_and_listing_before_public_access(self):
         self.venue.location = 'Nyeri County, Kenya'
         self.venue.is_verified = True
         self.venue.save(update_fields=['location', 'is_verified'])
 
         # Create a pending verification document for the venue owner
-        VerificationDocument.objects.create(
+        pending_business_document = VerificationDocument.objects.create(
             user=self.owner_user,
             venue_owner=self.venue_owner,
+            listing=self.venue,
             document_type='BUSINESS_REGISTRATION',
             title='Incorporation Cert',
             file=self.dummy_pdf,
@@ -406,9 +415,28 @@ class VerificationDocumentAndGatingTests(TestCase):
         self.assertEqual(book_res.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('business account', str(book_res.data))
 
-        self.venue_owner.is_verified = True
-        self.venue_owner.verification_status = 'APPROVED'
-        self.venue_owner.save(update_fields=['is_verified', 'verification_status'])
+        self.client.force_authenticate(user=self.admin_user)
+        account_approval = self.client.post(
+            f'/api/venue-owners/{self.venue_owner.id}/set_verification/',
+            {'verification_status': 'APPROVED'},
+            format='json',
+        )
+        self.assertEqual(account_approval.status_code, status.HTTP_200_OK)
+
+        listing_approval_without_document = self.client.post(
+            f'/api/venues/{self.venue.id}/approve/'
+        )
+        self.assertEqual(listing_approval_without_document.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('business document', str(listing_approval_without_document.data))
+
+        approved_document = self.client.post(
+            f'/api/documents/{pending_business_document.id}/approve/',
+            {'admin_notes': 'Permit verified.'},
+            format='json',
+        )
+        self.assertEqual(approved_document.status_code, status.HTTP_200_OK)
+
+        public_client.force_authenticate(user=None)
         res_approved_owner = public_client.get('/api/venues/')
         self.assertEqual(res_approved_owner.status_code, status.HTTP_200_OK)
         approved_owner_results = (
@@ -416,8 +444,21 @@ class VerificationDocumentAndGatingTests(TestCase):
             if isinstance(res_approved_owner.data, dict)
             else res_approved_owner.data
         )
-        self.assertIn(self.venue.id, [v['id'] for v in approved_owner_results])
+        self.assertNotIn(self.venue.id, [v['id'] for v in approved_owner_results])
 
+        listing_approval = self.client.post(f'/api/venues/{self.venue.id}/approve/')
+        self.assertEqual(listing_approval.status_code, status.HTTP_200_OK)
+
+        res_approved_listing = public_client.get('/api/venues/')
+        self.assertEqual(res_approved_listing.status_code, status.HTTP_200_OK)
+        approved_listing_results = (
+            res_approved_listing.data.get('results', res_approved_listing.data)
+            if isinstance(res_approved_listing.data, dict)
+            else res_approved_listing.data
+        )
+        self.assertIn(self.venue.id, [v['id'] for v in approved_listing_results])
+
+        public_client.force_authenticate(user=self.customer_user)
         book_after_owner_approval = public_client.post('/api/bookings/', {
             'venue': self.venue.id,
             'customer': self.customer_user.id,

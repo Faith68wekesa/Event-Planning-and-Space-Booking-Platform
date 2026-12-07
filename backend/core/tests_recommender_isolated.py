@@ -2,7 +2,16 @@ from datetime import timedelta
 
 from django.test import TestCase
 from django.utils import timezone
-from core.models import Booking, Event, User, Venue, VendorProfile, Recommendation, UserInteraction
+from core.models import (
+    Booking,
+    Event,
+    User,
+    Venue,
+    VendorProfile,
+    Recommendation,
+    UserInteraction,
+    VerificationDocument,
+)
 from core.ml.recommender import (
     _extract_customer_preferences,
     calculate_cold_start_score,
@@ -67,6 +76,14 @@ class IsolatedRecommenderPersistenceTests(TestCase):
         )
         self.venue1.vendor = self.vendor1
         self.venue1.save(update_fields=['vendor'])
+        VerificationDocument.objects.create(
+            user=self.provider,
+            vendor=self.vendor1,
+            listing=self.venue1,
+            document_type='BUSINESS_REGISTRATION',
+            status='APPROVED',
+            file='venue1-business-document.pdf',
+        )
 
     def tearDown(self):
         # Invalidate cache after test so isolated test records do not leak out
@@ -84,7 +101,19 @@ class IsolatedRecommenderPersistenceTests(TestCase):
             'is_available': True,
         }
         fields.update(overrides)
-        return Venue.objects.create(**fields)
+        listing = Venue.objects.create(**fields)
+        profile = listing.vendor or listing.owner
+        if profile:
+            VerificationDocument.objects.create(
+                user=profile.user,
+                vendor=listing.vendor,
+                venue_owner=listing.owner,
+                listing=listing,
+                document_type='BUSINESS_REGISTRATION',
+                status='APPROVED',
+                file=f'listing-{listing.pk}-business-document.pdf',
+            )
+        return listing
 
     def create_vendor_profile(self, name, *, is_active=True, is_verified=True):
         user = User.objects.create_user(
@@ -414,6 +443,28 @@ class IsolatedRecommenderPersistenceTests(TestCase):
             title='Eligibility Service Listing',
             listing_type='SERVICE',
         )
+        missing_listing_document = Venue.objects.create(
+            vendor=self.vendor1,
+            title='Eligibility Missing Listing Document Venue',
+            category='WEDDING',
+            location='Nyeri County, Kenya',
+            capacity=100,
+            price_per_day=30000,
+            approval_status='APPROVED',
+            is_available=True,
+        )
+        vendor_without_documents = self.create_vendor_profile('Provider Without Documents')
+        missing_business_document = Venue.objects.create(
+            vendor=vendor_without_documents,
+            listing_type='SERVICE',
+            title='Eligibility Missing Business Document Service',
+            category='CATERING',
+            location='Nyeri County, Kenya',
+            capacity=0,
+            price_per_day=10000,
+            approval_status='APPROVED',
+            is_available=True,
+        )
         self.create_listing(
             title='Eligibility Unapproved Venue',
             approval_status='PENDING',
@@ -455,8 +506,10 @@ class IsolatedRecommenderPersistenceTests(TestCase):
         venue_ids = {item['id'] for item in venue_response.json()['results']}
         service_ids = {item['id'] for item in service_response.json()['results']}
         self.assertIn(eligible_venue.id, venue_ids)
+        self.assertNotIn(missing_listing_document.id, venue_ids)
         self.assertTrue(venue_ids.issubset({self.venue1.id, eligible_venue.id}))
         self.assertEqual(service_ids, {eligible_service.id})
+        self.assertNotIn(missing_business_document.id, service_ids)
 
     def test_cold_start_and_new_listing_recommendations_use_real_listing_content(self):
         cold_start_recommendations = get_venue_recommendations(
@@ -724,8 +777,7 @@ class IsolatedRecommenderPersistenceTests(TestCase):
 
     def test_custom_locality_is_accepted_and_address_stays_separate(self):
         custom_location = 'Kimathi, Nyeri County, Kenya'
-        listing = Venue.objects.create(
-            vendor=self.vendor1,
+        listing = self.create_listing(
             title='Custom Locality Hall',
             listing_type='VENUE',
             category='WEDDING',

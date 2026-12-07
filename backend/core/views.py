@@ -38,10 +38,13 @@ from django.conf import settings
 from django.http import Http404
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from django.core.files.storage import default_storage
-from rest_framework.parsers import MultiPartParser, FormParser
+from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from .services import payouts as payout_service
 from .realtime import publish_realtime_event
-from .catalog import get_public_catalog_queryset as _get_public_catalog_queryset
+from .catalog import (
+    get_public_catalog_queryset as _get_public_catalog_queryset,
+    get_valid_approved_document_queryset as _get_valid_approved_document_queryset,
+)
 from .ml.recommender import (
     get_venue_recommendations as compute_venue_recommendations,
     get_vendor_recommendations as compute_vendor_recommendations,
@@ -94,9 +97,24 @@ def _is_approved_business_profile(profile):
 
 
 def _has_valid_approved_listing_document(listing):
-    return listing.verification_documents.filter(status='APPROVED').filter(
-        Q(expiry_date__isnull=True) | Q(expiry_date__gte=datetime.date.today())
-    ).exists()
+    documents = _get_valid_approved_document_queryset().filter(listing=listing)
+    if listing.vendor_id:
+        documents = documents.filter(vendor_id=listing.vendor_id)
+    elif listing.owner_id:
+        documents = documents.filter(venue_owner_id=listing.owner_id)
+    else:
+        return False
+    return documents.exists()
+
+
+def _has_valid_approved_business_document(profile):
+    if isinstance(profile, VendorProfile):
+        documents = _get_valid_approved_document_queryset().filter(vendor=profile)
+    elif isinstance(profile, VenueOwnerProfile):
+        documents = _get_valid_approved_document_queryset().filter(venue_owner=profile)
+    else:
+        return False
+    return documents.exists()
 
 
 def _reset_preapproved_listings(profile, profile_field):
@@ -1002,6 +1020,12 @@ class VenueViewSet(viewsets.ModelViewSet):
         if not venue.has_approved_business_account:
             return Response(
                 {'error': 'Approve the linked business account before approving this listing.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        business_profile = venue.vendor if venue.vendor_id else venue.owner
+        if not _has_valid_approved_business_document(business_profile):
+            return Response(
+                {'error': 'Approve at least one valid business document before approving this listing.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         if not _has_valid_approved_listing_document(venue):
@@ -2885,7 +2909,7 @@ class CustomerReminderPreferenceView(APIView):
 class VerificationDocumentViewSet(viewsets.ModelViewSet):
     queryset = VerificationDocument.objects.all().order_by('-created_at')
     serializer_class = VerificationDocumentSerializer
-    parser_classes = (MultiPartParser, FormParser)
+    parser_classes = (MultiPartParser, FormParser, JSONParser)
 
     def get_permissions(self):
         return [IsAuthenticated()]
@@ -3022,6 +3046,11 @@ class VerificationDocumentViewSet(viewsets.ModelViewSet):
         if not is_admin_user(request):
             raise PermissionDenied("Access Denied: Only platform administrators can approve verification documents.")
         doc = self.get_object()
+        if doc.expiry_date and doc.expiry_date < timezone.localdate():
+            return Response(
+                {'error': 'This document has expired and cannot be approved.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         doc.status = 'APPROVED'
         doc.rejection_reason = None
         doc.admin_notes = request.data.get('admin_notes', '')

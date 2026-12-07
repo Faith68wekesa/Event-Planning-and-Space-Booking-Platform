@@ -1489,19 +1489,16 @@ export const ApiService = {
     }
   },
 
-  async approveVerificationDocument(documentId: number, adminNotes?: string, adminUserId?: number | string): Promise<{ success: boolean; data?: VerificationDocument; error?: string }> {
+  async approveVerificationDocument(documentId: number, adminNotes?: string): Promise<{ success: boolean; data?: VerificationDocument; error?: string }> {
     try {
       const headers = getAuthHeaders({ 'Content-Type': 'application/json' });
-      if (adminUserId) {
-        headers['X-Admin-Id'] = adminUserId.toString();
-      }
 
       const res = await fetch(`${API_BASE}/documents/${documentId}/approve/`, {
         method: 'POST',
         headers,
         body: JSON.stringify({ admin_notes: adminNotes || '' }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (res.ok) {
         return { success: true, data };
       }
@@ -1512,19 +1509,16 @@ export const ApiService = {
     }
   },
 
-  async rejectVerificationDocument(documentId: number, reason: string, adminNotes?: string, adminUserId?: number | string): Promise<{ success: boolean; data?: VerificationDocument; error?: string }> {
+  async rejectVerificationDocument(documentId: number, reason: string, adminNotes?: string): Promise<{ success: boolean; data?: VerificationDocument; error?: string }> {
     try {
       const headers = getAuthHeaders({ 'Content-Type': 'application/json' });
-      if (adminUserId) {
-        headers['X-Admin-Id'] = adminUserId.toString();
-      }
 
       const res = await fetch(`${API_BASE}/documents/${documentId}/reject/`, {
         method: 'POST',
         headers,
         body: JSON.stringify({ reason, admin_notes: adminNotes || '' }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (res.ok) {
         return { success: true, data };
       }

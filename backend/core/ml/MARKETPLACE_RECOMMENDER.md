@@ -32,10 +32,13 @@ authoritative `Venue.listing_type`:
   `listing_type='SERVICE'`.
 
 Service listings are never replaced with `VendorProfile` identity records.
-Both listing spaces use the shared public catalog eligibility filter, so
-unapproved, unverified, or unavailable listings/providers are excluded at
-inference time. Eligibility is rechecked against the current catalog; a stale
-model cannot make a listing public.
+Both listing spaces use the shared public catalog eligibility filter. A
+candidate must have an approved and verified active business profile, a valid
+approved document linked to that profile, an approved and verified available
+listing, and a valid approved document linked to that listing and its
+associated profile. Expired, pending, rejected, mismatched, or missing
+documents exclude the listing. Eligibility is rechecked against the current
+catalog; a stale model cannot make a listing public.
 
 The latest evaluation source snapshot found 11 active customers, 3 eligible
 VENUE listings, 6 eligible SERVICE listings, 388 `UserInteraction` rows, 23
