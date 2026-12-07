@@ -119,6 +119,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   const [recommendationsError, setRecommendationsError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [lastSearchQuery, setLastSearchQuery] = useState('');
+  const [recommendationResultsQuery, setRecommendationResultsQuery] = useState('');
   const nyeriLocationOptions = [
     'Nyeri County, Kenya', 'Nyeri', 'Karatina', 'Othaya', 'Mukurwe-ini',
     'Chaka', 'Kiganjo', 'Mweiga', 'Endarasha', 'Naro Moru', 'Ihururu',
@@ -186,6 +187,8 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
         setRecommendationsError(
           'Some recommendations could not be loaded. Please try again.'
         );
+      } else {
+        setRecommendationResultsQuery(query.trim());
       }
     } catch (error) {
       if (requestId !== recommendationRequestId.current) return;
@@ -207,6 +210,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
     if (initialRecommendationsUserId.current === userId) return;
     initialRecommendationsUserId.current = userId;
     setLastSearchQuery('');
+    setRecommendationResultsQuery('');
     setHasSearched(true);
     void fetchRecommendations('');
   }, [currentUser?.id, fetchRecommendations]);
@@ -339,6 +343,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
       });
 
       setLastSearchQuery(query);
+      setRecommendationResultsQuery('');
       setHasSearched(true);
       setActiveTab('dashboard');
       await fetchRecommendations(query);
@@ -1911,7 +1916,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                                 alignItems: 'center',
                                 marginBottom: '8px',
                               }}>
-                                {lastSearchQuery && (
+                                {recommendationResultsQuery && (
                                   <span
                                     title={venue.is_cold_start
                                       ? 'No preference-specific score is available; this is a general recommendation.'
@@ -2058,7 +2063,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                                 </div>
                               )}
                               <div style={{ padding: '14px' }}>
-                                {lastSearchQuery && (
+                                {recommendationResultsQuery && (
                                   <span
                                     title={service.is_cold_start
                                       ? 'No preference-specific score is available; this is a general recommendation.'
