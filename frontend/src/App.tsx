@@ -454,6 +454,7 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
+    if (activeTab === 'admin-dashboard') return;
     loadData();
   }, [filters, activeTab]);
 

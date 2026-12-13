@@ -70,6 +70,12 @@ const LEGACY_SERVICE_CATEGORIES = new Set([
 // Roles an admin may assign from the dashboard (ADMIN is intentionally excluded)
 const ASSIGNABLE_ROLES = ['CUSTOMER', 'PROVIDER'];
 
+const normalizeAdminSearch = (value: string | number | null | undefined) =>
+  String(value ?? '').trim().toLowerCase();
+
+const matchesAdminSearch = (query: string, ...values: Array<string | number | null | undefined>) =>
+  !query || values.some(value => normalizeAdminSearch(value).includes(query));
+
 const isServiceListing = (listing: Venue): boolean => {
   if (listing.listing_type) {
     return listing.listing_type === 'SERVICE';
@@ -745,20 +751,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const pendingVerificationCount = unifiedAccounts.filter(a => a.verification_status === 'PENDING').length;
   const pendingDocumentCount = verificationDocuments.filter(document => document.status === 'PENDING').length;
+  const documentQuery = normalizeAdminSearch(docSearch);
   const filteredVerificationDocuments = verificationDocuments.filter(doc => {
     if (docStatusFilter !== 'ALL' && doc.status !== docStatusFilter) return false;
     if (docTypeFilter !== 'ALL' && doc.document_type !== docTypeFilter) return false;
-    if (docSearch) {
-      const query = docSearch.toLowerCase();
-      const matchesSearch = [
-        doc.user_name,
-        doc.business_name,
-        doc.title,
-        doc.document_type_display,
-        doc.listing_title,
-      ].some(value => (value || '').toLowerCase().includes(query));
-      if (!matchesSearch) return false;
-    }
+    if (!matchesAdminSearch(
+      documentQuery,
+      doc.id,
+      doc.user_name,
+      doc.business_name,
+      doc.title,
+      doc.document_type,
+      doc.document_type_display,
+      doc.listing_title,
+    )) return false;
     return true;
   });
 
@@ -818,31 +824,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     user.is_active !== false &&
     (!isBusinessUser(user) || hasApprovedBusinessProfile(user));
 
+  const userQuery = normalizeAdminSearch(userSearch);
   const filteredUsers = users.filter(u => {
     if (userRoleFilter !== 'ALL' && u.role !== userRoleFilter) return false;
     if (userProviderTypeFilter === 'VENUE' && !isVenueOwnerUser(u)) return false;
     if (userProviderTypeFilter === 'VENDOR' && !isVendorUser(u)) return false;
-    if (userSearch) {
-      const q = userSearch.toLowerCase();
-      const matchName = (u.first_name || '').toLowerCase().includes(q) || (u.last_name || '').toLowerCase().includes(q);
-      const matchEmail = (u.email || '').toLowerCase().includes(q);
-      const matchUsername = (u.username || '').toLowerCase().includes(q);
-      if (!matchName && !matchEmail && !matchUsername) return false;
-    }
+    if (!matchesAdminSearch(
+      userQuery,
+      u.id,
+      `${u.first_name || ''} ${u.last_name || ''}`,
+      u.first_name,
+      u.last_name,
+      u.email,
+      u.username,
+    )) return false;
     return true;
   });
 
+  const commissionQuery = normalizeAdminSearch(commissionSearch);
   const filteredCommissionBookings = bookings.filter(booking => {
-    if (!commissionSearch) return true;
-    const query = commissionSearch.toLowerCase();
-    return [
+    return matchesAdminSearch(commissionQuery,
       booking.id.toString(),
       booking.event_title,
       booking.customer_name,
       booking.customer_email,
       booking.venue_details?.title,
       booking.vendor_details?.business_name,
-    ].some(value => value?.toLowerCase().includes(query));
+    );
   });
   const recordedCommissionTotal = bookings.reduce(
     (total, booking) => total + Number(booking.payment_breakdown?.commission_amount || 0),
@@ -857,6 +865,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const usersById = new Map(users.map(user => [user.id, user]));
 
+  const venueQuery = normalizeAdminSearch(venueSearch);
   const filteredVenues = venues.filter(v => {
     const isVendorListing = isServiceListing(v);
     if (venueTypeFilter === 'VENUE' && isVendorListing) return false;
@@ -864,24 +873,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (venueCategoryFilter !== 'ALL' && v.category !== venueCategoryFilter) return false;
     const status = v.approval_status || (v.is_verified ? 'APPROVED' : 'PENDING');
     if (venueApprovalFilter !== 'ALL' && status !== venueApprovalFilter) return false;
-    if (venueSearch) {
-      const q = venueSearch.toLowerCase();
-      const matchTitle = (v.title || '').toLowerCase().includes(q);
-      const matchLocation = (v.location || '').toLowerCase().includes(q);
-      if (!matchTitle && !matchLocation) return false;
-    }
+    if (!matchesAdminSearch(
+      venueQuery,
+      v.id,
+      v.title,
+      v.location,
+      v.owner_name,
+      v.vendor_name,
+      v.category_display,
+    )) return false;
     return true;
   });
 
+  const reviewQuery = normalizeAdminSearch(reviewSearch);
   const filteredReviews = reviews.filter(r => {
     if (reviewRatingFilter !== 'ALL' && r.rating !== parseInt(reviewRatingFilter)) return false;
-    if (reviewSearch) {
-      const q = reviewSearch.toLowerCase();
-      const matchUser = (r.user_name || '').toLowerCase().includes(q);
-      const matchComment = (r.comment || '').toLowerCase().includes(q);
-      const matchTarget = (r.target_name || '').toLowerCase().includes(q);
-      if (!matchUser && !matchComment && !matchTarget) return false;
-    }
+    if (!matchesAdminSearch(reviewQuery, r.id, r.user_name, r.comment, r.target_name, r.rating)) return false;
     return true;
   });
 
@@ -1047,6 +1054,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="admin-topbar-search">
             <input
               type="search"
+              aria-label="Search venues, services, or listings"
               placeholder="Search your venues, services, or listings..."
               value={searchQuery}
               onChange={(event) => onSearchChange?.(event.target.value)}
@@ -1054,6 +1062,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 if (event.key === 'Enter') {
                   setVenueSearch(searchQuery.trim());
                   setActiveTab('venues');
+                  onDataChange?.();
                 }
               }}
             />
@@ -1063,6 +1072,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               onClick={() => {
                 setVenueSearch(searchQuery.trim());
                 setActiveTab('venues');
+                onDataChange?.();
               }}
               aria-label="Search venues and services"
               title="Search listings"
@@ -1327,11 +1337,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </button>
                   </div>
 
-                  <div style={{ position: 'relative' }}>
+                  <div className="admin-dashboard-search-field">
                     <Search size={16} color="#94a3b8" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
                     <input
-                      type="text"
-                      placeholder="Search user, email..."
+                      type="search"
+                      aria-label="Search users"
+                      placeholder="Search name, username, email..."
                       value={userSearch}
                       onChange={(e) => setUserSearch(e.target.value)}
                       style={{
@@ -1340,7 +1351,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         border: '1px solid #cbd5e1',
                         fontSize: '0.85rem',
                         outline: 'none',
-                        width: '220px',
                       }}
                     />
                   </div>
@@ -1518,7 +1528,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     Read-only commission records by listing. Booking approvals and changes remain with the customer and provider.
                   </p>
                 </div>
-                <div style={{ position: 'relative' }}>
+                <div className="admin-dashboard-search-field">
                   <Search size={16} color="#94a3b8" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
                   <input
                     type="search"
@@ -1526,7 +1536,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     value={commissionSearch}
                     onChange={(event) => setCommissionSearch(event.target.value)}
                     aria-label="Search booking commissions"
-                    style={{ padding: '8px 14px 8px 36px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.85rem', outline: 'none', width: '250px' }}
+                    style={{ padding: '8px 14px 8px 36px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.85rem', outline: 'none' }}
                   />
                 </div>
               </div>
@@ -1674,11 +1684,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       Vendor Services ({venues.filter(isServiceListing).length})
                     </button>
                   </div>
-                  <div style={{ position: 'relative' }}>
+                  <div className="admin-dashboard-search-field">
                     <Search size={16} color="#94a3b8" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
                     <input
-                      type="text"
-                      placeholder="Search venue name, location..."
+                      type="search"
+                      aria-label="Search provider listings"
+                      placeholder="Search listing, provider, location..."
                       value={venueSearch}
                       onChange={(e) => setVenueSearch(e.target.value)}
                       style={{
@@ -1687,7 +1698,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         border: '1px solid #cbd5e1',
                         fontSize: '0.85rem',
                         outline: 'none',
-                        width: '240px',
                       }}
                     />
                   </div>
@@ -2191,11 +2201,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                   {/* Document Filters */}
                   <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                    <div style={{ position: 'relative' }}>
+                    <div className="admin-dashboard-search-field">
                       <Search size={15} color="#94a3b8" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)' }} />
                       <input
-                        type="text"
-                        placeholder="Search provider, document..."
+                        type="search"
+                        aria-label="Search verification documents"
+                        placeholder="Search provider, business, document..."
                         value={docSearch}
                         onChange={(e) => setDocSearch(e.target.value)}
                         style={{
@@ -2204,9 +2215,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           border: '1px solid #cbd5e1',
                           fontSize: '0.83rem',
                           outline: 'none',
-                          width: '220px',
-                          maxWidth: '100%',
-                          boxSizing: 'border-box',
                         }}
                       />
                     </div>
@@ -2436,11 +2444,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
 
                 <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <div style={{ position: 'relative' }}>
+                  <div className="admin-dashboard-search-field">
                     <Search size={16} color="#94a3b8" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
                     <input
-                      type="text"
-                      placeholder="Search reviewer, comment..."
+                      type="search"
+                      aria-label="Search customer reviews"
+                      placeholder="Search reviewer, listing, comment..."
                       value={reviewSearch}
                       onChange={(e) => setReviewSearch(e.target.value)}
                       style={{
@@ -2449,7 +2458,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         border: '1px solid #cbd5e1',
                         fontSize: '0.85rem',
                         outline: 'none',
-                        width: '240px',
                       }}
                     />
                   </div>

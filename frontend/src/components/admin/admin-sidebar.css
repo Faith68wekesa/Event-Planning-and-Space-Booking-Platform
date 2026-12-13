@@ -119,6 +119,20 @@ html:has(.admin-dashboard-wrapper) {
   box-shadow: none;
 }
 
+.admin-dashboard-search-field {
+  position: relative;
+  flex: 1 1 220px;
+  width: 100%;
+  max-width: 260px;
+  min-width: 0;
+}
+
+.admin-dashboard-search-field input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
 .admin-topbar-actions {
   display: flex;
   align-items: center;
