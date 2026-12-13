@@ -13,12 +13,11 @@ import {
   Camera,
   Utensils,
   Music,
-  Palette,
-  ImageOff
+  Palette
 } from 'lucide-react';
 import type { FilterState, Venue, VenueCategory, User } from '../../types';
 import { ApiService } from '../../services/api';
-import { cleanImageUrl } from '../../utils/imageUtils';
+import { cleanImageUrl, getCategoryFallback, handleImageError } from '../../utils/imageUtils';
 
 export interface LandingPageProps {
   onSearch: (filters: FilterState) => void;
@@ -38,6 +37,15 @@ const CATEGORY_TAGS: { label: string; cat: VenueCategory; icon: React.ReactNode 
   { label: 'Event Decoration', cat: 'DECORATION', icon: <Palette size={14} /> },
   { label: 'Entertainment & DJ', cat: 'ENTERTAINMENT', icon: <Music size={14} /> },
 ];
+
+const getListingImageUrl = (listing: Venue) => {
+  const imageUrl = listing.image_url || listing.portfolio?.[0]?.image_url;
+  return cleanImageUrl(imageUrl, listing.category)
+    || getCategoryFallback(listing.category, listing.listing_type || 'VENUE');
+};
+
+const getListingImageFallback = (listing: Venue) =>
+  getCategoryFallback(listing.category, listing.listing_type || 'VENUE');
 
 export const LandingPage: React.FC<LandingPageProps> = ({
   onSearch,
@@ -314,27 +322,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     alignItems: 'center',
                     justifyContent: 'center'
                   }}>
-                    {cleanImageUrl(venue.image_url) ? (
-                      <img
-                        src={cleanImageUrl(venue.image_url)}
-                        alt={venue.title}
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none';
-                        }}
-                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                      />
-                    ) : (
-                      <div style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: '8px',
-                        color: '#94a3b8'
-                      }}>
-                        <ImageOff size={32} />
-                        <span style={{ fontSize: '0.8rem' }}>No image available</span>
-                      </div>
-                    )}
+                    <img
+                      src={getListingImageUrl(venue)}
+                      alt={venue.title}
+                      onError={(e) => handleImageError(e, getListingImageFallback(venue))}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
                     <div style={{ position: 'absolute', top: '12px', left: '12px', display: 'flex', gap: '6px' }}>
                       <span style={{ background: 'rgba(15, 23, 42, 0.85)', backdropFilter: 'blur(4px)', color: '#fff', fontSize: '0.75rem', fontWeight: 700, padding: '4px 10px', borderRadius: '999px' }}>
                         {venue.category_display || venue.category}
@@ -470,7 +463,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           ) : services.length > 0 ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: '28px' }}>
               {services.map((service) => {
-                const coverImg = cleanImageUrl(service.image_url);
+                const coverImg = getListingImageUrl(service);
 
                 return (
                   <div
@@ -505,27 +498,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       alignItems: 'center',
                       justifyContent: 'center'
                     }}>
-                      {coverImg ? (
-                        <img
-                          src={coverImg}
-                          alt={service.title}
-                          onError={(e) => {
-                            e.currentTarget.style.display = 'none';
-                          }}
-                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                        />
-                      ) : (
-                        <div style={{
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          gap: '8px',
-                          color: '#94a3b8'
-                        }}>
-                          <ImageOff size={32} />
-                          <span style={{ fontSize: '0.8rem' }}>No image available</span>
-                        </div>
-                      )}
+                      <img
+                        src={coverImg}
+                        alt={service.title}
+                        onError={(e) => handleImageError(e, getListingImageFallback(service))}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
 
                       <div style={{ position: 'absolute', top: '12px', left: '12px', display: 'flex', gap: '6px' }}>
                         <span style={{ background: '#0F8F7A', color: '#fff', fontSize: '0.75rem', fontWeight: 700, padding: '4px 10px', borderRadius: '999px' }}>

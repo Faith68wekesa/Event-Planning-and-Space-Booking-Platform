@@ -6,7 +6,7 @@ from rest_framework import status
 from django.contrib.auth import get_user_model
 from core.models import (
     Venue, VenueOwnerProfile, VendorProfile, Booking,
-    Message, Notification, ProviderAvailabilitySetting,
+    Message, Notification, ProviderAvailabilitySetting, VerificationDocument,
 )
 
 User = get_user_model()
@@ -63,6 +63,23 @@ class BookingCapacityValidationTestCase(TestCase):
         )
 
         self.client.force_authenticate(user=self.customer)
+
+    def _attach_public_venue_documents(self):
+        VerificationDocument.objects.create(
+            user=self.provider_user,
+            venue_owner=self.owner_profile,
+            document_type='BUSINESS_REGISTRATION',
+            status='APPROVED',
+            file='business-registration.pdf',
+        )
+        VerificationDocument.objects.create(
+            user=self.provider_user,
+            venue_owner=self.owner_profile,
+            listing=self.venue,
+            document_type='BUSINESS_REGISTRATION',
+            status='APPROVED',
+            file='listing-registration.pdf',
+        )
 
     def test_rejection_when_guest_count_exceeds_max_capacity(self):
         """1. Guest count exceeding venue capacity should be rejected."""
@@ -387,6 +404,7 @@ class BookingCapacityValidationTestCase(TestCase):
     def test_customer_availability_reports_provider_blocked_date(self):
         self.venue.location = 'Karatina, Nyeri County'
         self.venue.save(update_fields=['location'])
+        self._attach_public_venue_documents()
 
         response = self.client.get(
             f'/api/venues/{self.venue.pk}/availability/?date=2026-12-25'
@@ -400,6 +418,7 @@ class BookingCapacityValidationTestCase(TestCase):
     def test_customer_availability_shows_remaining_guest_capacity(self):
         self.venue.location = 'Karatina, Nyeri County'
         self.venue.save(update_fields=['location'])
+        self._attach_public_venue_documents()
         Booking.objects.create(
             customer=self.customer,
             venue=self.venue,

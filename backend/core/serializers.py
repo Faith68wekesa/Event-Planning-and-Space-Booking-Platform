@@ -2,7 +2,7 @@
 # pyrefly: ignore[missing-import]
 from .models import (
     User, VendorProfile, VenueOwnerProfile, Venue, Booking, Review, Message, Event, EventPlannedListing, EventService,
-    PortfolioImage, Notification, CustomerReminderPreference, VerificationDocument, UserInteraction, Recommendation, FraudAlert, ProviderAvailabilitySetting,
+    PortfolioImage, Notification, CustomerReminderPreference, VerificationDocument, UserInteraction, Recommendation, ProviderAvailabilitySetting,
     Payment,
 )
 from .location_utils import is_nyeri_county_location
@@ -661,26 +661,6 @@ class RecommendationSerializer(serializers.ModelSerializer):
 
     def get_match_percentage(self, obj):
         return round((obj.match_score or 0.0) * 100, 1)
-
-
-class FraudAlertSerializer(serializers.ModelSerializer):
-    booking_details = BookingSerializer(source='booking', read_only=True)
-    customer_username = serializers.CharField(source='booking.customer.username', read_only=True)
-    customer_email = serializers.CharField(source='booking.customer.email', read_only=True)
-    reviewed_by_username = serializers.CharField(source='reviewed_by.username', read_only=True, default=None)
-
-    class Meta:
-        model = FraudAlert
-        fields = [
-            'id', 'booking', 'booking_details', 'customer_username', 'customer_email',
-            'risk_score', 'is_anomaly', 'detection_method', 'reason',
-            'status', 'reviewed_by', 'reviewed_by_username', 'admin_notes',
-            'created_at', 'updated_at'
-        ]
-        read_only_fields = [
-            'id', 'booking', 'risk_score', 'is_anomaly', 'detection_method',
-            'reason', 'created_at', 'updated_at'
-        ]
 
 
 # ================= NEW — M-PESA =================

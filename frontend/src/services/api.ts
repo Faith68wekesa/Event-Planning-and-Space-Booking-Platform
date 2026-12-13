@@ -1552,10 +1552,16 @@ export const ApiService = {
     }
   },
 
-  getDocumentDownloadUrl(documentId: number, userId?: number | string): string {
-    const uid = userId || currentUserId;
-    const userParam = uid ? `?user_id=${uid}` : '';
-    return `${API_BASE}/documents/${documentId}/download/${userParam}`;
+  async getVerificationDocumentFile(documentId: number): Promise<Blob> {
+    const response = await fetch(`${API_BASE}/documents/${documentId}/download/`, {
+      headers: getAuthHeaders(),
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw new Error(formatApiError(data, `Could not load verification document (${response.status}).`));
+    }
+    return response.blob();
   },
 
   // ==========================================

@@ -635,40 +635,6 @@ class Recommendation(models.Model):
         return f"[{mode}] {self.customer.username} -> {target} ({self.match_score:.2f})"
 
 
-class FraudAlert(models.Model):
-    STATUS_CHOICES = [
-        ('PENDING_REVIEW', 'Pending Review'),
-        ('INVESTIGATING', 'Investigating'),
-        ('RESOLVED', 'Resolved'),
-        ('DISMISSED', 'Dismissed'),
-    ]
-    DETECTION_METHOD_CHOICES = [
-        ('RULE_BASED', 'Rule-Based Heuristic (Cold-Start Fallback)'),
-        ('ISOLATION_FOREST', 'Scikit-learn IsolationForest ML Model'),
-        ('HYBRID', 'Combined Rule-Based and Isolation Forest Detection'),
-    ]
-    booking = models.OneToOneField(Booking, on_delete=models.CASCADE, related_name='fraud_alert')
-    risk_score = models.FloatField(default=0.0)
-    is_anomaly = models.BooleanField(default=False)
-    detection_method = models.CharField(max_length=20, choices=DETECTION_METHOD_CHOICES, default='RULE_BASED')
-    reason = models.TextField(help_text="Detailed diagnostic explanation of risk indicators")
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING_REVIEW', db_index=True)
-    reviewed_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='reviewed_fraud_alerts')
-    admin_notes = models.TextField(blank=True, default='')
-    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ['-created_at']
-        indexes = [
-            models.Index(fields=['status', '-created_at']),
-            models.Index(fields=['-risk_score', '-created_at']),
-        ]
-
-    def __str__(self):
-        return f"FraudAlert #{self.id} for Booking #{self.booking_id} (Risk: {self.risk_score:.1f}, Status: {self.status})"
-
-
 # ================= NEW — M-PESA PAYMENT =================
 class Payment(models.Model):
     STATUS_CHOICES = [

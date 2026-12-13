@@ -51,7 +51,6 @@ from .ml.recommender import (
     get_service_recommendations as compute_service_recommendations,
 )
 from .ml.marketplace_recommender import recommend_for_customer
-# from .ml.fraud_detector import create_fraud_alert
 
 logger = logging.getLogger(__name__)
 
@@ -69,10 +68,6 @@ def get_vendor_recommendations(user=None, limit=6, preferences=None):
         preferences=preferences,
         top_k=limit,
     )
-
-def create_fraud_alert(booking):
-    return None
-
 
 def is_admin_user(request):
     user = getattr(request, 'user', None)
@@ -798,21 +793,17 @@ class VenueViewSet(viewsets.ModelViewSet):
 
         if is_admin_user(self.request):
             pass
-        else:
-            public_catalog = _get_public_catalog_queryset(queryset)
-
-            if self.request.user.is_authenticated and (
-                getattr(self.request.user, 'is_vendor', False)
-                or getattr(self.request.user, 'is_venue_owner', False)
-                or getattr(self.request.user, 'role', '') in ['PROVIDER', 'VENDOR', 'VENUE_OWNER']
-            ):
-                owned_venues = queryset.filter(
-                    Q(owner__user_id=self.request.user.pk) |
-                    Q(vendor__user_id=self.request.user.pk)
-                )
-                queryset = (public_catalog | owned_venues).distinct()
+        elif self.action in ['update', 'partial_update', 'destroy', 'toggle_availability']:
+            user = self.request.user
+            if user.is_authenticated:
+                queryset = queryset.filter(
+                    Q(owner__user_id=user.pk) |
+                    Q(vendor__user_id=user.pk)
+                ).distinct()
             else:
-                queryset = public_catalog
+                queryset = queryset.none()
+        else:
+            queryset = _get_public_catalog_queryset(queryset)
 
         search = params.get('search')
         category = params.get('category')
@@ -1408,22 +1399,8 @@ class BookingViewSet(viewsets.ModelViewSet):
                 {'error': 'Idempotency-Key was already used for a different booking request.'},
                 status=status.HTTP_409_CONFLICT,
             )
-        transaction.on_commit(
-            lambda: self._run_fraud_detection(booking_obj)
-        )
         headers = self.get_success_headers(serializer.data)
         return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
-
-    def _run_fraud_detection(self, booking):
-        import logging
-        logger = logging.getLogger(__name__)
-        try:
-            create_fraud_alert(booking)
-        except Exception:
-            logger.exception(
-                'Fraud detection failed for booking ID %s',
-                booking.id
-            )
 
     @action(detail=True, methods=['patch'])
     def update_status(self, request, pk=None):

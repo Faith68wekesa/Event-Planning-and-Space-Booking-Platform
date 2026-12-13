@@ -112,6 +112,7 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
       preview_url: cleanImageUrl(image.image_url),
     })) || []
   ));
+  const [portfolioImageUrl, setPortfolioImageUrl] = useState('');
   const [removedPortfolioIds, setRemovedPortfolioIds] = useState<number[]>([]);
   const portfolioObjectUrls = useRef<string[]>([]);
 
@@ -132,6 +133,7 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
       display_order: image.display_order,
       preview_url: cleanImageUrl(image.image_url),
     })) || []);
+    setPortfolioImageUrl('');
     setRemovedPortfolioIds([]);
     if (editingListing?.listing_type === 'SERVICE') {
       const location = (editingListing.location || '').trim();
@@ -262,6 +264,35 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
     }
   };
 
+  const addPortfolioImageUrl = () => {
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(portfolioImageUrl.trim());
+    } catch {
+      toast.error('Enter a valid image URL.');
+      return;
+    }
+
+    if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
+      toast.error('Image URLs must use HTTP or HTTPS.');
+      return;
+    }
+
+    const imageUrl = cleanImageUrl(parsedUrl.toString());
+    if (!imageUrl) {
+      toast.error('Enter a valid image URL.');
+      return;
+    }
+
+    setPortfolioImages(previous => [...previous, {
+      image_url: imageUrl,
+      caption: 'Illustrative stock photo; not a photo of this venue.',
+      display_order: previous.length + 1,
+      preview_url: imageUrl,
+    }]);
+    setPortfolioImageUrl('');
+  };
+
   const portfolioSection = (
     <section style={{ margin: '8px 0 20px', padding: '18px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
@@ -284,6 +315,24 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
             }}
           />
         </label>
+      </div>
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
+        <input
+          type="url"
+          value={portfolioImageUrl}
+          onChange={(event) => setPortfolioImageUrl(event.target.value)}
+          placeholder="Paste an illustrative portfolio image URL"
+          aria-label="Portfolio image URL"
+          style={{ flex: '1 1 260px', minWidth: 0, padding: '9px 10px', border: '1px solid #cbd5e1', borderRadius: '8px', color: '#334155', fontSize: '0.85rem' }}
+        />
+        <button
+          type="button"
+          onClick={addPortfolioImageUrl}
+          disabled={!portfolioImageUrl.trim()}
+          style={{ padding: '9px 13px', border: 0, borderRadius: '8px', background: '#e2e8f0', color: '#334155', fontSize: '0.84rem', fontWeight: 700, cursor: portfolioImageUrl.trim() ? 'pointer' : 'not-allowed' }}
+        >
+          Add URL
+        </button>
       </div>
 
       {portfolioImages.length === 0 ? (
@@ -555,7 +604,7 @@ export const CreateListingPage: React.FC<CreateListingPageProps> = ({
       toast.error('Please enter the custom locality.');
       return;
     }
-    if (venueVerificationDocuments.length === 0 && !hasUploadedVenueVerificationDocument) {
+    if (!editingListing && venueVerificationDocuments.length === 0 && !hasUploadedVenueVerificationDocument) {
       toast.error('Add at least one verification document for this venue listing.');
       return;
     }

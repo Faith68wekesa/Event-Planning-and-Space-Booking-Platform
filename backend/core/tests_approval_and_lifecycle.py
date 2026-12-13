@@ -304,8 +304,8 @@ class AdminApprovalAndLifecycleTestCase(TestCase):
         self.assertEqual(full_response.data[str(venue.id)]['remaining_capacity'], 0)
         self.assertEqual(full_response.data[str(venue.id)]['status'], 'FULL')
 
-    def test_providers_can_view_own_pending_listings(self):
-        """Venue owners can view their own listings even if pending."""
+    def test_providers_can_manage_own_pending_listings_but_not_discover_them(self):
+        """Pending listings stay out of public APIs but remain manageable by owners."""
         pending_venue = Venue.objects.create(
             owner=self.owner_profile,
             title='My Draft Pending Hall',
@@ -316,12 +316,59 @@ class AdminApprovalAndLifecycleTestCase(TestCase):
             approval_status='PENDING',
             is_available=True
         )
+        another_provider_listing = Venue.objects.create(
+            vendor=self.vendor_profile,
+            title='Another Provider Draft',
+            category='EXHIBITION',
+            location='Nyeri County, Kenya',
+            capacity=50,
+            price_per_day=30000,
+            approval_status='PENDING',
+            is_available=True
+        )
         self.client.force_authenticate(user=self.venue_owner_user)
-        res = self.client.get(f'/api/venues/?owner={self.owner_profile.id}')
-        self.assertEqual(res.status_code, status.HTTP_200_OK)
-        venue_list = res.data.get('results', res.data) if isinstance(res.data, dict) else res.data
-        returned_ids = [item['id'] for item in venue_list]
-        self.assertIn(pending_venue.id, returned_ids)
+        marketplace_response = self.client.get('/api/venues/')
+        self.assertEqual(marketplace_response.status_code, status.HTTP_200_OK)
+        marketplace_listings = (
+            marketplace_response.data.get(
+                'results',
+                marketplace_response.data,
+            )
+            if isinstance(marketplace_response.data, dict)
+            else marketplace_response.data
+        )
+        self.assertNotIn(
+            pending_venue.id,
+            [listing['id'] for listing in marketplace_listings],
+        )
+        self.assertEqual(
+            self.client.get(f'/api/venues/{pending_venue.id}/').status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        provider_listings_response = self.client.get('/api/venues/my-listings/')
+        self.assertEqual(provider_listings_response.status_code, status.HTTP_200_OK)
+        self.assertIn(
+            pending_venue.id,
+            [listing['id'] for listing in provider_listings_response.data],
+        )
+        update_response = self.client.patch(
+            f'/api/venues/{pending_venue.id}/',
+            {'description': 'Updated description for my draft.'},
+            format='json',
+        )
+        self.assertEqual(update_response.status_code, status.HTTP_200_OK)
+        pending_venue.refresh_from_db()
+        self.assertEqual(pending_venue.description, 'Updated description for my draft.')
+        self.assertEqual(pending_venue.approval_status, 'PENDING')
+        self.assertFalse(pending_venue.is_verified)
+
+        other_provider_update = self.client.patch(
+            f'/api/venues/{another_provider_listing.id}/',
+            {'description': 'Unauthorized update.'},
+            format='json',
+        )
+        self.assertEqual(other_provider_update.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_non_admin_cannot_approve_listing(self):
         """Non-admin user cannot trigger approve or reject actions."""
@@ -435,6 +482,15 @@ class AdminApprovalAndLifecycleTestCase(TestCase):
             else public_approved_response.data
         )
         self.assertIn(service.id, [listing['id'] for listing in public_approved_listings])
+
+        self.client.force_authenticate(user=self.customer)
+        customer_response = self.client.get('/api/venues/')
+        customer_listings = (
+            customer_response.data.get('results', customer_response.data)
+            if isinstance(customer_response.data, dict)
+            else customer_response.data
+        )
+        self.assertIn(service.id, [listing['id'] for listing in customer_listings])
 
     def test_customer_cannot_book_unapproved_or_inactive_listing(self):
         """Booking requests for unapproved or inactive venues must be rejected on the backend."""

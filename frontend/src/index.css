@@ -734,7 +734,7 @@ textarea:focus {
   .app-navbar-search {
     order: 3;
     flex: 1 0 100% !important;
-    width: 100%;
+    width: 100% !important;
     min-width: 0 !important;
     padding: 0 !important;
   }

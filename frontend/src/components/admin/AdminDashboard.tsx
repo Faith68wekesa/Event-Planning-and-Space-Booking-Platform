@@ -583,6 +583,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setDocAdminNotes('');
   };
 
+  const handlePreviewVerificationDocument = async (document: VerificationDocument) => {
+    const previewWindow = window.open('about:blank', '_blank');
+    if (!previewWindow) {
+      toast.error('Allow pop-ups to preview verification documents.');
+      return;
+    }
+    previewWindow.opener = null;
+    previewWindow.document.title = 'Loading verification document...';
+    previewWindow.document.body.textContent = 'Loading verification document...';
+
+    try {
+      const file = await ApiService.getVerificationDocumentFile(document.id);
+      const fileUrl = URL.createObjectURL(file);
+      previewWindow.location.href = fileUrl;
+      const cleanup = window.setInterval(() => {
+        if (previewWindow.closed) {
+          URL.revokeObjectURL(fileUrl);
+          window.clearInterval(cleanup);
+        }
+      }, 1000);
+    } catch (error) {
+      previewWindow.close();
+      toast.error(error instanceof Error ? error.message : 'Failed to load verification document.');
+    }
+  };
+
   const handleApproveVerificationDocument = async (document: VerificationDocument) => {
     const result = await ApiService.approveVerificationDocument(
       document.id,
@@ -2264,10 +2290,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               </td>
                               <td style={{ padding: '12px 16px', textAlign: 'right' }}>
                                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
-                                  <a
-                                    href={ApiService.getDocumentDownloadUrl(doc.id, currentUser?.id)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
+                                  <button
+                                    type="button"
+                                    onClick={() => void handlePreviewVerificationDocument(doc)}
                                     style={{
                                       padding: '6px 10px',
                                       borderRadius: '6px',
@@ -2276,14 +2301,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       color: '#334155',
                                       fontWeight: 600,
                                       fontSize: '0.76rem',
-                                      textDecoration: 'none',
                                       display: 'inline-flex',
                                       alignItems: 'center',
                                       gap: '4px',
+                                      cursor: 'pointer',
                                     }}
                                   >
                                     <ExternalLink size={12} /> Preview
-                                  </a>
+                                  </button>
 
                                   {doc.status !== 'APPROVED' && (
                                     <button
@@ -3580,14 +3605,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               )}
                             </div>
                             <div style={{ display: 'flex', flexShrink: 0, gap: '6px' }}>
-                              <a
-                                href={ApiService.getDocumentDownloadUrl(document.id, currentUser?.id)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                style={{ padding: '5px 8px', border: '1px solid #cbd5e1', borderRadius: '6px', color: '#334155', background: '#fff', textDecoration: 'none', fontSize: '0.75rem', fontWeight: 600 }}
+                              <button
+                                type="button"
+                                onClick={() => void handlePreviewVerificationDocument(document)}
+                                style={{ padding: '5px 8px', border: '1px solid #cbd5e1', borderRadius: '6px', color: '#334155', background: '#fff', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer' }}
                               >
                                 Preview
-                              </a>
+                              </button>
                               {document.status !== 'APPROVED' && (
                                 <button
                                   onClick={() => void handleApproveVerificationDocument(document)}
