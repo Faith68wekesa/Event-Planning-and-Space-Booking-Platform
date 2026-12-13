@@ -339,6 +339,30 @@ export const App: React.FC = () => {
       case 'LISTING_REJECTED':
         toast(`🔔 Listing Updated\n${message}`);
         break;
+      case 'PROVIDER_PROFILE_VERIFICATION_UPDATED': {
+        const profileId = event.provider_profile_id;
+        const verificationStatus = event.verification_status;
+        const isVerified = event.is_verified;
+        if (
+          typeof profileId === 'number' &&
+          (verificationStatus === 'PENDING' ||
+            verificationStatus === 'APPROVED' ||
+            verificationStatus === 'REJECTED') &&
+          typeof isVerified === 'boolean'
+        ) {
+          if (event.provider_profile_type === 'vendor') {
+            setCurrentVendor(profile => profile?.id === profileId
+              ? { ...profile, verification_status: verificationStatus, is_verified: isVerified }
+              : profile);
+          } else if (event.provider_profile_type === 'venue_owner') {
+            setCurrentVenueOwner(profile => profile?.id === profileId
+              ? { ...profile, verification_status: verificationStatus, is_verified: isVerified }
+              : profile);
+          }
+        }
+        toast(`🔔 Business Account Updated\n${message}`);
+        break;
+      }
       case 'NEW_REVIEW':
         toast(`🔔 New Review\n${message}`);
         break;

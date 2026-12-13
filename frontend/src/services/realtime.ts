@@ -15,6 +15,10 @@ export interface RealtimeEvent {
   notification_id?: number;
   notification_type?: string;
   target_tab?: string;
+  provider_profile_id?: number;
+  provider_profile_type?: 'vendor' | 'venue_owner';
+  verification_status?: 'PENDING' | 'APPROVED' | 'REJECTED';
+  is_verified?: boolean;
   customer_event_id?: number;
   task_id?: number;
   [key: string]: unknown;

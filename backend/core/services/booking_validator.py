@@ -3,6 +3,7 @@ import re
 from typing import Optional, Tuple
 from django.db import transaction
 from django.db.models import Sum, Q
+from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from core.models import Booking, Venue, VendorProfile, ProviderAvailabilitySetting
 
@@ -164,9 +165,9 @@ class BookingCapacityValidator:
         """
         cls.validate_listing_eligibility(venue=venue, vendor=vendor)
 
-        today = datetime.date.today()
-        if event_date < today:
-            raise ValidationError("Event date cannot be in the past. Please select a future date.")
+        today = timezone.localdate()
+        if event_date <= today:
+            raise ValidationError("Event date must be in the future. Please select a future date.")
 
         if guest_count < 1:
             raise ValidationError("Guest count must be at least 1.")

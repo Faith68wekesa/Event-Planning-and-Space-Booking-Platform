@@ -239,6 +239,41 @@ def invalidate_recommendations_for_provider_profile(sender, **kwargs):
     _invalidate_recommendation_cache()
 
 
+@receiver(pre_save, sender=VendorProfile)
+@receiver(pre_save, sender=VenueOwnerProfile)
+def remember_provider_verification_status(sender, instance, **kwargs):
+    if instance.pk:
+        instance._realtime_previous_verification = (
+            sender.objects.filter(pk=instance.pk)
+            .values('verification_status', 'is_verified')
+            .first()
+        )
+    else:
+        instance._realtime_previous_verification = None
+
+
+@receiver(post_save, sender=VendorProfile)
+@receiver(post_save, sender=VenueOwnerProfile)
+def publish_provider_verification_event(sender, instance, created, **kwargs):
+    previous = getattr(instance, '_realtime_previous_verification', None)
+    if created or not previous or (
+        previous['verification_status'] == instance.verification_status
+        and previous['is_verified'] == instance.is_verified
+    ):
+        return
+
+    profile_type = 'vendor' if sender is VendorProfile else 'venue_owner'
+    publish_realtime_event(
+        'PROVIDER_PROFILE_VERIFICATION_UPDATED',
+        user_ids={instance.user_id},
+        message=f'Your business account was {instance.verification_status.lower()}.',
+        provider_profile_id=instance.pk,
+        provider_profile_type=profile_type,
+        verification_status=instance.verification_status,
+        is_verified=instance.is_verified,
+    )
+
+
 @receiver(post_save, sender=Review)
 def publish_review_event(sender, instance, created, **kwargs):
     provider_ids = set()

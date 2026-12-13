@@ -793,7 +793,7 @@ class VenueViewSet(viewsets.ModelViewSet):
 
         if is_admin_user(self.request):
             pass
-        elif self.action in ['update', 'partial_update', 'destroy', 'toggle_availability']:
+        elif self.action in ['retrieve', 'update', 'partial_update', 'destroy', 'toggle_availability']:
             user = self.request.user
             if user.is_authenticated:
                 queryset = queryset.filter(

@@ -31,13 +31,19 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   const imageUrl = venue?.image_url || vendor?.logo_url || vendor?.portfolio_images?.[0] || '';
   const listingCapacity = venue ? Number(venue.capacity) : undefined;
   const hasListingCapacity = listingCapacity !== undefined && Number.isFinite(listingCapacity) && listingCapacity > 0;
-  const today = new Date();
-  const minimumEventDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const getMinimumEventDate = () => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    return `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
+  };
+  const minimumEventDate = getMinimumEventDate();
 
   const [eventTitle, setEventTitle] = useState('');
   const [eventType, setEventType] = useState(initialBookingEventType);
   const [customEventType, setCustomEventType] = useState('');
-  const [eventDate, setEventDate] = useState(initialEventDate);
+  const [eventDate, setEventDate] = useState(
+    initialEventDate >= minimumEventDate ? initialEventDate : ''
+  );
   const [guestCount, setGuestCount] = useState<string>('');
   const [startTime, setStartTime] = useState('15:00');
   const [endTime, setEndTime] = useState('22:00');
@@ -84,12 +90,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
     }
     setSubmitting(true);
 
-    const selectedDate = new Date(eventDate);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    if (selectedDate < today) {
-      toast.error('Event date cannot be in the past. Please select a future date.');
+    if (!eventDate || eventDate < getMinimumEventDate()) {
+      toast.error('Please select a future event date.');
       setSubmitting(false);
       return;
     }

@@ -9,7 +9,7 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
 from backend.asgi import application
-from core.models import Booking, User, VendorProfile
+from core.models import Booking, User, VendorProfile, VenueOwnerProfile
 
 
 class RealtimeTicketTests(TestCase):
@@ -74,6 +74,93 @@ class RealtimeTicketTests(TestCase):
     'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'},
 })
 class RealtimeWebsocketTests(TransactionTestCase):
+    def test_vendor_verification_updates_reach_the_provider(self):
+        provider = User.objects.create_user(
+            username='realtime-vendor-verification',
+            email='realtime-vendor-verification@example.com',
+            password='TestPassword123!',
+            role='VENDOR',
+            is_vendor=True,
+        )
+        vendor = VendorProfile.objects.create(
+            user=provider,
+            business_name='Realtime Verification Vendor',
+            vendor_type='Catering',
+            description='Realtime verification test',
+            location='Nairobi',
+        )
+        ticket = signing.dumps(
+            {'user_id': provider.pk},
+            salt='core.realtime.websocket',
+            compress=True,
+        )
+
+        async def exercise_verification_update():
+            socket = WebsocketCommunicator(
+                application,
+                f'/ws/dashboard/?{urlencode({"ticket": ticket})}',
+            )
+            connected, _ = await socket.connect()
+            self.assertTrue(connected)
+
+            def approve_vendor():
+                profile = VendorProfile.objects.get(pk=vendor.pk)
+                profile.verification_status = 'APPROVED'
+                profile.is_verified = True
+                profile.save(update_fields=['verification_status', 'is_verified'])
+
+            await async_to_sync_in_async(approve_vendor)
+            event = await socket.receive_json_from()
+            self.assertEqual(event['type'], 'PROVIDER_PROFILE_VERIFICATION_UPDATED')
+            self.assertEqual(event['provider_profile_type'], 'vendor')
+            self.assertEqual(event['provider_profile_id'], vendor.pk)
+            self.assertEqual(event['verification_status'], 'APPROVED')
+            self.assertTrue(event['is_verified'])
+            await socket.disconnect()
+
+        async_to_sync(exercise_verification_update)()
+
+    def test_venue_owner_verification_updates_reach_the_provider(self):
+        provider = User.objects.create_user(
+            username='realtime-owner-verification',
+            email='realtime-owner-verification@example.com',
+            password='TestPassword123!',
+            role='VENUE_OWNER',
+            is_venue_owner=True,
+        )
+        owner = VenueOwnerProfile.objects.create(
+            user=provider,
+            business_name='Realtime Verification Owner',
+        )
+        ticket = signing.dumps(
+            {'user_id': provider.pk},
+            salt='core.realtime.websocket',
+            compress=True,
+        )
+
+        async def exercise_verification_update():
+            socket = WebsocketCommunicator(
+                application,
+                f'/ws/dashboard/?{urlencode({"ticket": ticket})}',
+            )
+            connected, _ = await socket.connect()
+            self.assertTrue(connected)
+
+            def approve_owner():
+                profile = VenueOwnerProfile.objects.get(pk=owner.pk)
+                profile.verification_status = 'APPROVED'
+                profile.is_verified = True
+                profile.save(update_fields=['verification_status', 'is_verified'])
+
+            await async_to_sync_in_async(approve_owner)
+            event = await socket.receive_json_from()
+            self.assertEqual(event['type'], 'PROVIDER_PROFILE_VERIFICATION_UPDATED')
+            self.assertEqual(event['provider_profile_type'], 'venue_owner')
+            self.assertEqual(event['provider_profile_id'], owner.pk)
+            self.assertEqual(event['verification_status'], 'APPROVED')
+            self.assertTrue(event['is_verified'])
+            await socket.disconnect()
+
     def test_booking_create_and_status_change_reach_customer_and_provider(self):
         customer = User.objects.create_user(
             username='realtime-booking-customer',

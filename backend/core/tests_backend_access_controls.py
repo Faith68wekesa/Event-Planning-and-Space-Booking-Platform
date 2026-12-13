@@ -90,6 +90,18 @@ class BackendAccessControlTests(TestCase):
         data = response.data
         return data.get('results', data) if isinstance(data, dict) else data
 
+    def test_provider_can_retrieve_own_pending_listing_without_exposing_others(self):
+        pending = self.create_venue('Pending owner listing', 'PENDING')
+        self.client.force_authenticate(user=self.owner_user)
+
+        own_response = self.client.get(f'/api/venues/{pending.pk}/')
+        self.assertEqual(own_response.status_code, 200)
+        self.assertEqual(own_response.data['approval_status'], 'PENDING')
+
+        self.client.force_authenticate(user=self.other_owner_user)
+        other_response = self.client.get(f'/api/venues/{pending.pk}/')
+        self.assertEqual(other_response.status_code, 404)
+
     def test_venue_serializer_accepts_matching_listing_categories(self):
         base_data = {
             'title': 'Category test',

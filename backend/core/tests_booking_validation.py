@@ -1,6 +1,7 @@
 import datetime
 from unittest.mock import patch
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework import status
 from django.contrib.auth import get_user_model
@@ -80,6 +81,26 @@ class BookingCapacityValidationTestCase(TestCase):
             status='APPROVED',
             file='listing-registration.pdf',
         )
+
+    def test_booking_date_must_be_in_the_future(self):
+        today = timezone.localdate()
+        for event_date in (today - datetime.timedelta(days=1), today):
+            with self.subTest(event_date=event_date):
+                response = self.client.post(
+                    '/api/bookings/',
+                    {
+                        'customer': self.customer.id,
+                        'venue': self.venue.id,
+                        'event_title': 'Future-Date Requirement',
+                        'event_type': 'Wedding Reception',
+                        'event_date': event_date.isoformat(),
+                        'guest_count': 40,
+                    },
+                    format='json',
+                )
+
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn('future date', str(response.data).lower())
 
     def test_rejection_when_guest_count_exceeds_max_capacity(self):
         """1. Guest count exceeding venue capacity should be rejected."""
