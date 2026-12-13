@@ -122,3 +122,12 @@ class VenueOwnerProfileWriteAuthorizationTests(TestCase):
 
         self.assertEqual(delete_response.status_code, 204)
         self.assertFalse(VenueOwnerProfile.objects.filter(pk=self.profile.pk).exists())
+
+    def test_admin_can_list_pending_venue_owner_profiles(self):
+        self.client.force_authenticate(user=self.admin)
+
+        response = self.client.get('/api/venue-owners/')
+
+        self.assertEqual(response.status_code, 200)
+        profiles = response.data.get('results', response.data) if isinstance(response.data, dict) else response.data
+        self.assertIn(self.profile.pk, [profile['id'] for profile in profiles])

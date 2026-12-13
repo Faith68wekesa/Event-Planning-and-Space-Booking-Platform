@@ -744,6 +744,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   });
 
   const pendingVerificationCount = unifiedAccounts.filter(a => a.verification_status === 'PENDING').length;
+  const pendingDocumentCount = verificationDocuments.filter(document => document.status === 'PENDING').length;
+  const filteredVerificationDocuments = verificationDocuments.filter(doc => {
+    if (docStatusFilter !== 'ALL' && doc.status !== docStatusFilter) return false;
+    if (docTypeFilter !== 'ALL' && doc.document_type !== docTypeFilter) return false;
+    if (docSearch) {
+      const query = docSearch.toLowerCase();
+      const matchesSearch = [
+        doc.user_name,
+        doc.business_name,
+        doc.title,
+        doc.document_type_display,
+        doc.listing_title,
+      ].some(value => (value || '').toLowerCase().includes(query));
+      if (!matchesSearch) return false;
+    }
+    return true;
+  });
 
   // Filtered lists
   const listingTypesByUserId = new Map<number, { venue: boolean; service: boolean }>();
@@ -2001,8 +2018,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))', gap: '16px' }}>
                 {filteredAccounts.length === 0 ? (
-                  <div style={{ gridColumn: '1 / -1', padding: '48px 0', textAlign: 'center', color: '#94a3b8' }}>
-                    No provider accounts found matching your selected filter.
+                  <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', padding: '16px', border: '1px solid #e2e8f0', borderRadius: '10px', background: '#f8fafc' }}>
+                    <div>
+                      <strong style={{ color: '#334155', fontSize: '0.9rem' }}>
+                        {unifiedAccounts.length === 0
+                          ? 'No provider business profiles are available yet.'
+                          : verificationStatusFilter === 'PENDING' && pendingVerificationCount === 0
+                            ? 'No provider profiles are awaiting review right now.'
+                            : 'No provider accounts match this status.'}
+                      </strong>
+                      <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: '0.82rem' }}>
+                        {pendingDocumentCount > 0
+                          ? `${pendingDocumentCount} submitted ${pendingDocumentCount === 1 ? 'document is' : 'documents are'} waiting for review below.`
+                          : 'Business profile and document reviews are managed separately.'}
+                      </p>
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                      {unifiedAccounts.length > 0 && verificationStatusFilter !== 'ALL' && (
+                        <button
+                          type="button"
+                          onClick={() => setVerificationStatusFilter('ALL')}
+                          style={{ padding: '7px 10px', border: '1px solid #cbd5e1', borderRadius: '7px', background: '#fff', color: '#334155', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer' }}
+                        >
+                          View all profiles
+                        </button>
+                      )}
+                      {pendingDocumentCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDocStatusFilter('PENDING');
+                            document.getElementById('verification-documents-review')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                          }}
+                          style={{ padding: '7px 10px', border: 'none', borderRadius: '7px', background: '#0d8a73', color: '#fff', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          Review {pendingDocumentCount} pending {pendingDocumentCount === 1 ? 'document' : 'documents'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   filteredAccounts.map(account => (
@@ -2119,7 +2172,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               {/* VERIFICATION DOCUMENTS REVIEW SUB-SECTION */}
-              <div style={{ marginTop: '40px', paddingTop: '28px', borderTop: '2px solid #e2e8f0' }}>
+              <div id="verification-documents-review" style={{ marginTop: '24px', paddingTop: '20px', borderTop: '2px solid #e2e8f0', scrollMarginTop: '16px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '20px' }}>
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -2129,6 +2182,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </h3>
                     </div>
                     <p style={{ margin: '4px 0 0 0', color: '#64748b', fontSize: '0.85rem' }}>
+                      {pendingDocumentCount > 0
+                        ? `${pendingDocumentCount} pending review. `
+                        : 'No documents are pending review. '}
                       Review documents attached to each listing. At least one valid document must be approved before an administrator approves that listing.
                     </p>
                   </div>
@@ -2148,6 +2204,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           border: '1px solid #cbd5e1',
                           fontSize: '0.83rem',
                           outline: 'none',
+                          width: '220px',
+                          maxWidth: '100%',
+                          boxSizing: 'border-box',
                         }}
                       />
                     </div>
@@ -2214,22 +2273,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </tr>
                     </thead>
                     <tbody>
-                      {verificationDocuments
-                        .filter(doc => {
-                          if (docStatusFilter !== 'ALL' && doc.status !== docStatusFilter) return false;
-                          if (docTypeFilter !== 'ALL' && doc.document_type !== docTypeFilter) return false;
-                          if (docSearch) {
-                            const q = docSearch.toLowerCase();
-                            const mUser = (doc.user_name || '').toLowerCase().includes(q);
-                            const mBiz = (doc.business_name || '').toLowerCase().includes(q);
-                            const mTitle = (doc.title || '').toLowerCase().includes(q);
-                            const mType = (doc.document_type_display || '').toLowerCase().includes(q);
-                            const mListing = (doc.listing_title || '').toLowerCase().includes(q);
-                            if (!mUser && !mBiz && !mTitle && !mType && !mListing) return false;
-                          }
-                          return true;
-                        })
-                        .map(doc => {
+                      {filteredVerificationDocuments.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} style={{ padding: '24px 16px', textAlign: 'center', color: '#64748b' }}>
+                            <div>
+                              {verificationDocuments.length === 0
+                                ? 'No verification documents have been submitted yet.'
+                                : 'No documents match the selected search and filters.'}
+                            </div>
+                            {verificationDocuments.length > 0 && (docSearch || docTypeFilter !== 'ALL' || docStatusFilter !== 'ALL') && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDocSearch('');
+                                  setDocTypeFilter('ALL');
+                                  setDocStatusFilter('ALL');
+                                }}
+                                style={{ marginTop: '8px', padding: '5px 9px', border: '1px solid #cbd5e1', borderRadius: '6px', background: '#fff', color: '#334155', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer' }}
+                              >
+                                Clear document filters
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredVerificationDocuments.map(doc => {
                           const isPending = doc.status === 'PENDING';
                           const isApproved = doc.status === 'APPROVED' && doc.is_currently_valid;
                           const isExpired = doc.status === 'EXPIRED' || (doc.status === 'APPROVED' && !doc.is_currently_valid);
@@ -2349,7 +2417,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               </td>
                             </tr>
                           );
-                        })}
+                        })
+                      )}
                     </tbody>
                   </table>
                 </div>

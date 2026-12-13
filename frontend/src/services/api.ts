@@ -660,7 +660,9 @@ export const ApiService = {
       const sp = new URLSearchParams();
       if (params?.user) sp.append('user', params.user.toString());
       if (params?.search) sp.append('search', params.search);
-      const res = await fetch(`${API_BASE}/venue-owners/?${sp.toString()}`);
+      const res = await fetch(`${API_BASE}/venue-owners/?${sp.toString()}`, {
+        headers: getAuthHeaders(),
+      });
       if (res.ok) {
         const data = await res.json();
         return Array.isArray(data) ? data : data.results || [];
