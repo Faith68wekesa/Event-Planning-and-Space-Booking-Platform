@@ -91,7 +91,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           );
 
           setSpaces(uniqueSpaces.slice(0, 6));
-          setServices(actualServices.slice(0, 6));
+          setServices(actualServices);
         })
         .catch((err) => {
           console.error("Failed to load listings for landing page:", err);
