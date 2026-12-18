@@ -1897,7 +1897,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                       </div>
                     </div>
                   </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '28px' }}>
+                  <div className="customer-recommendation-sections">
                   <div style={{ order: showServicesFirst ? 2 : 1 }}>
                     <div style={{
                       display: 'flex',
