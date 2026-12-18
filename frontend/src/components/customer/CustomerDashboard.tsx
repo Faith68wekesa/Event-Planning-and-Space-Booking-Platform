@@ -154,10 +154,11 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   const matchesRecommendationQuery = (terms: string[]) =>
     terms.some((term) => normalizedRecommendationQuery.includes(` ${term} `));
   const searchedForServices = matchesRecommendationQuery([
+    'service', 'services', 'vendor', 'vendors', 'provider', 'providers',
     'photography', 'photographer', 'photographers', 'catering', 'decoration',
     'decorator', 'decorators', 'entertainment', 'dj', 'planning', 'planner',
     'planners', 'sound', 'beauty', 'funeral', 'transport', 'florist',
-    'videography', 'videographer',
+    'videography', 'videographer', 'equipment rental', 'rentals',
   ]) && recommendedServices.length > 0;
   const searchedForVenues = matchesRecommendationQuery([
     'venue', 'venues', 'event space', 'event spaces', 'event hall', 'event halls',
