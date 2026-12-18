@@ -75,22 +75,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             (item) => item.listing_type === 'VENUE' && Number(item.capacity) > 0
           );
 
-          const seenSpaceTitles = new Set<string>();
-          const uniqueSpaces = rawSpaces.filter((space) => {
-            const key = space.title.toLowerCase().trim();
-
-            if (seenSpaceTitles.has(key)) return false;
-
-            seenSpaceTitles.add(key);
-            return true;
-          });
-
           // Actual service listings created through Create Listings
           const actualServices = allListings.filter(
             (item) => item.listing_type === 'SERVICE'
           );
 
-          setSpaces(uniqueSpaces.slice(0, 6));
+          setSpaces(rawSpaces);
           setServices(actualServices);
         })
         .catch((err) => {

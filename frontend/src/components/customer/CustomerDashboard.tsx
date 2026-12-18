@@ -150,6 +150,29 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   const [serviceFilters, setServiceFilters] = useState({ ...serviceFilterDraft });
   const recommendationRequestId = useRef(0);
   const initialRecommendationsUserId = useRef<string | null>(null);
+  const normalizedRecommendationQuery = ` ${recommendationResultsQuery.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+  const matchesRecommendationQuery = (terms: string[]) =>
+    terms.some((term) => normalizedRecommendationQuery.includes(` ${term} `));
+  const searchedForServices = matchesRecommendationQuery([
+    'photography', 'photographer', 'photographers', 'catering', 'decoration',
+    'decorator', 'decorators', 'entertainment', 'dj', 'planning', 'planner',
+    'planners', 'sound', 'beauty', 'funeral', 'transport', 'florist',
+    'videography', 'videographer',
+  ]) && recommendedServices.length > 0;
+  const searchedForVenues = matchesRecommendationQuery([
+    'venue', 'venues', 'event space', 'event spaces', 'event hall', 'event halls',
+    'hall', 'halls',
+  ]) && recommendedVenues.length > 0;
+  const showServicesFirst = Boolean(recommendationResultsQuery)
+    && (
+      searchedForServices !== searchedForVenues
+        ? searchedForServices
+        : recommendedServices.length > 0
+          && (
+            recommendedVenues.length === 0
+            || recommendedServices[0].match_score > (recommendedVenues[0]?.match_score ?? 0)
+          )
+    );
 
   const fetchRecommendations = useCallback(async (query: string) => {
     if (!currentUser?.id) return;
@@ -1836,7 +1859,8 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                       </div>
                     </div>
                   </div>
-                  <div style={{ marginBottom: '28px' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '28px' }}>
+                  <div style={{ order: showServicesFirst ? 2 : 1 }}>
                     <div style={{
                       display: 'flex',
                       justifyContent: 'space-between',
@@ -1988,7 +2012,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                     )}
                   </div>
 
-                  <div>
+                  <div style={{ order: showServicesFirst ? 1 : 2 }}>
                     <div style={{
                       display: 'flex',
                       justifyContent: 'space-between',
@@ -2141,6 +2165,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                         })}
                       </div>
                     )}
+                  </div>
                   </div>
                 </>
               )}
