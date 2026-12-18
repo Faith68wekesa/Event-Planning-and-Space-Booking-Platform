@@ -150,9 +150,41 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   const [serviceFilters, setServiceFilters] = useState({ ...serviceFilterDraft });
   const recommendationRequestId = useRef(0);
   const initialRecommendationsUserId = useRef<string | null>(null);
-  const normalizedRecommendationQuery = ` ${recommendationResultsQuery.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+  const normalizeRecommendationText = (value: string) =>
+    value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const normalizedRecommendationQuery = normalizeRecommendationText(recommendationResultsQuery);
+  const queryTerms = normalizedRecommendationQuery.split(' ').filter(Boolean);
+  const getSearchMatchScore = (listing: Venue) => {
+    if (queryTerms.length === 0) return 0;
+
+    const titleAndCategory = normalizeRecommendationText(
+      `${listing.title} ${listing.category} ${listing.category_display || ''}`
+    );
+    const searchableText = normalizeRecommendationText(
+      `${titleAndCategory} ${listing.description || ''}`
+    );
+    if (` ${titleAndCategory} `.includes(` ${normalizedRecommendationQuery} `)) return 2;
+    if (` ${searchableText} `.includes(` ${normalizedRecommendationQuery} `)) return 1;
+
+    const searchableTerms = new Set(searchableText.split(' '));
+    return queryTerms.filter((term) => searchableTerms.has(term)).length / queryTerms.length;
+  };
+  const recommendedVenuesForDisplay = [...recommendedVenues].sort((first, second) =>
+    getSearchMatchScore(second) - getSearchMatchScore(first)
+    || second.match_score - first.match_score
+  );
+  const recommendedServicesForDisplay = [...recommendedServices].sort((first, second) =>
+    getSearchMatchScore(second) - getSearchMatchScore(first)
+    || second.match_score - first.match_score
+  );
+  const venueSearchRelevance = recommendedVenuesForDisplay.length > 0
+    ? getSearchMatchScore(recommendedVenuesForDisplay[0])
+    : -1;
+  const serviceSearchRelevance = recommendedServicesForDisplay.length > 0
+    ? getSearchMatchScore(recommendedServicesForDisplay[0])
+    : -1;
   const matchesRecommendationQuery = (terms: string[]) =>
-    terms.some((term) => normalizedRecommendationQuery.includes(` ${term} `));
+    terms.some((term) => ` ${normalizedRecommendationQuery} `.includes(` ${term} `));
   const searchedForServices = matchesRecommendationQuery([
     'service', 'services', 'vendor', 'vendors', 'provider', 'providers',
     'photography', 'photographer', 'photographers', 'catering', 'decoration',
@@ -171,7 +203,12 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
         : recommendedServices.length > 0
           && (
             recommendedVenues.length === 0
-            || recommendedServices[0].match_score > (recommendedVenues[0]?.match_score ?? 0)
+            || serviceSearchRelevance > venueSearchRelevance
+            || (
+              serviceSearchRelevance === venueSearchRelevance
+              && recommendedServicesForDisplay[0].match_score
+                > (recommendedVenuesForDisplay[0]?.match_score ?? 0)
+            )
           )
     );
 
@@ -1900,7 +1937,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                         gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
                         gap: '16px',
                       }}>
-                        {recommendedVenues.slice(0, 3).map((venue) => (
+                        {recommendedVenuesForDisplay.slice(0, 3).map((venue) => (
                           <div
                             key={venue.id}
                             style={{
@@ -2052,7 +2089,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                         gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
                         gap: '16px',
                       }}>
-                        {recommendedServices.slice(0, 3).map((service) => {
+                        {recommendedServicesForDisplay.slice(0, 3).map((service) => {
                           const serviceImageUrl = cleanImageUrl(service.image_url);
 
                           return (
