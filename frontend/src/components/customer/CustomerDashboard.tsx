@@ -1937,7 +1937,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                         gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
                         gap: '16px',
                       }}>
-                        {recommendedVenuesForDisplay.slice(0, 3).map((venue) => (
+                        {recommendedVenuesForDisplay.slice(0, 2).map((venue) => (
                           <div
                             key={venue.id}
                             style={{
@@ -2089,7 +2089,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                         gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
                         gap: '16px',
                       }}>
-                        {recommendedServicesForDisplay.slice(0, 3).map((service) => {
+                        {recommendedServicesForDisplay.slice(0, 2).map((service) => {
                           const serviceImageUrl = cleanImageUrl(service.image_url);
 
                           return (
