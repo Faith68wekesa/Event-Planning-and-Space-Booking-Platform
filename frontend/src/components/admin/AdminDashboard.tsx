@@ -57,6 +57,37 @@ interface UnifiedAccount {
 }
 
 type AdminTab = 'overview' | 'users' | 'commissions' | 'venues' | 'verifications' | 'reviews' | 'analytics' | 'reports' | 'settings' | 'profile';
+type AdminReadSection = 'users' | 'venues';
+
+const getAdminReadStorageKey = (adminId: number, section: AdminReadSection) =>
+  `locyfy_admin_read_${adminId}_${section}`;
+
+const loadAdminReadIds = (storageKey: string): Set<number> | null => {
+  try {
+    const stored = window.localStorage.getItem(storageKey);
+    if (stored === null) return null;
+
+    const parsed: unknown = JSON.parse(stored);
+    if (!Array.isArray(parsed) || !parsed.every(
+      (id): id is number => typeof id === 'number' && Number.isSafeInteger(id)
+    )) {
+      throw new Error(`Invalid admin read-state data for ${storageKey}.`);
+    }
+
+    return new Set(parsed);
+  } catch (error) {
+    console.error('Failed to load admin read-state:', error);
+    return null;
+  }
+};
+
+const saveAdminReadIds = (storageKey: string, ids: Set<number>) => {
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify([...ids]));
+  } catch (error) {
+    console.error('Failed to save admin read-state:', error);
+  }
+};
 
 const LEGACY_SERVICE_CATEGORIES = new Set([
   'PHOTOGRAPHY',
@@ -145,11 +176,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Data states
   const [stats, setStats] = useState<PlatformStats | null>(null);
   const [users, setUsers] = useState<User[]>([]);
+  const [readUserIds, setReadUserIds] = useState<Set<number>>(() => new Set());
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [venues, setVenues] = useState<Venue[]>(propVenues);
+  const [readVenueIds, setReadVenueIds] = useState<Set<number>>(() => new Set());
   const [vendors, setVendors] = useState<Vendor[]>(propVendors);
   const [venueOwners, setVenueOwners] = useState<VenueOwner[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
+  const [hasLoadedAdminData, setHasLoadedAdminData] = useState(false);
+  const initializedReadStateForAdmin = useRef<number | null>(null);
 
   // Filter & Search states
   const [userSearch, setUserSearch] = useState('');
@@ -270,6 +305,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const loadAdminData = useCallback(async () => {
     if (!isAdmin) return;
     setLoading(true);
+    let loadSucceeded = false;
     try {
       const [fetchedStats, fetchedUsers, fetchedBookings, fetchedReviews, fetchedOwners, fetchedVendors, fetchedVenues, fetchedDocs] = await Promise.all([
         ApiService.getStats(),
@@ -281,6 +317,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ApiService.getVenues({ all_status: true }),
         ApiService.getVerificationDocuments()
       ]);
+
+      loadSucceeded = true;
+      if (currentUser?.id && initializedReadStateForAdmin.current !== currentUser.id) {
+        const userReadKey = getAdminReadStorageKey(currentUser.id, 'users');
+        const venueReadKey = getAdminReadStorageKey(currentUser.id, 'venues');
+        const storedUserIds = loadAdminReadIds(userReadKey);
+        const storedVenueIds = loadAdminReadIds(venueReadKey);
+        const initialReadUserIds = storedUserIds ?? new Set((fetchedUsers ?? []).map(user => user.id));
+        const initialReadVenueIds = storedVenueIds ?? new Set((fetchedVenues ?? []).map(venue => venue.id));
+
+        setReadUserIds(initialReadUserIds);
+        setReadVenueIds(initialReadVenueIds);
+        if (storedUserIds === null) saveAdminReadIds(userReadKey, initialReadUserIds);
+        if (storedVenueIds === null) saveAdminReadIds(venueReadKey, initialReadVenueIds);
+        initializedReadStateForAdmin.current = currentUser.id;
+      }
 
       if (fetchedStats) setStats(fetchedStats);
       if (fetchedUsers) setUsers(fetchedUsers);
@@ -294,6 +346,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       console.error('Failed to load admin data:', err);
       toast.error('Failed to load some dashboard data.');
     } finally {
+      if (loadSucceeded) setHasLoadedAdminData(true);
       setLoading(false);
     }
   }, [currentUser?.id, isAdmin]);
@@ -303,6 +356,34 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       void loadAdminData();
     }
   }, [isAdmin, loadAdminData]);
+
+  useEffect(() => {
+    if (!hasLoadedAdminData || !currentUser?.id || initializedReadStateForAdmin.current !== currentUser.id) return;
+
+    if (activeTab === 'users') {
+      const unreadIds = users.filter(user => !readUserIds.has(user.id)).map(user => user.id);
+      if (unreadIds.length === 0) return;
+
+      const updatedReadIds = new Set([...readUserIds, ...unreadIds]);
+      setReadUserIds(updatedReadIds);
+      saveAdminReadIds(getAdminReadStorageKey(currentUser.id, 'users'), updatedReadIds);
+    } else if (activeTab === 'venues') {
+      const unreadIds = venues.filter(venue => !readVenueIds.has(venue.id)).map(venue => venue.id);
+      if (unreadIds.length === 0) return;
+
+      const updatedReadIds = new Set([...readVenueIds, ...unreadIds]);
+      setReadVenueIds(updatedReadIds);
+      saveAdminReadIds(getAdminReadStorageKey(currentUser.id, 'venues'), updatedReadIds);
+    }
+  }, [
+    activeTab,
+    currentUser?.id,
+    hasLoadedAdminData,
+    readUserIds,
+    readVenueIds,
+    users,
+    venues,
+  ]);
 
   useEffect(() => realtimeClient.subscribe((event: RealtimeEvent) => {
     if (!isAdmin) return;
@@ -1027,8 +1108,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         isCollapsed={isSidebarCollapsed}
         onToggleCollapsed={() => setIsSidebarCollapsed(prev => !prev)}
         badgeCounts={{
-          users: users.length,
-          venues: venues.length,
+          users: users.filter(user => !readUserIds.has(user.id)).length,
+          venues: venues.filter(venue => !readVenueIds.has(venue.id)).length,
           verifications: pendingVerificationCount,
         }}
       />
